@@ -10,9 +10,9 @@ import { createGithub } from "../js/comun/github.js";
 import { runSync, CAP_GZ } from "../js/comun/sync.js";
 import { estable } from "../js/comun/documento.js";
 import { pathToFileURL } from "node:url";
-import { evaluar, nombreDe } from "../js/motor.js";
+import { evaluar, evaluarPrecio, tocaPrecio, nombreDe } from "../js/motor.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 const AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Vigia/0.1";
 const MAX_BYTES = 6 * 1024 * 1024;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -118,7 +118,7 @@ const sinMeta = (r) => {
 };
 
 // Revisa todas las vigías activas. Separado de la red de GitHub para poder probarlo.
-export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = fetch, pedido = "", pausaConfirmar = 20000, pausaReintento = 5000, log = () => {} }) {
+export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = fetch, pedido = "", pausaConfirmar = 20000, pausaReintento = 5000, pausaPrecios = 800, urlApp = "", log = () => {} }) {
   const vivos = (await store.getAllRecords()).filter((r) => !r.deleted);
   const ajustes = vivos.find((r) => r.col === "ajustes" && r.id === "general") || {};
   const vigias = vivos.filter((r) => r.col === "vigias");
@@ -128,29 +128,73 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
   let revisadas = 0;
   let avisos = 0;
   const forzarLatido = !!pedido;
+  const todosLosPrecios = pedido.startsWith("p:"); // "Revisar precios ahora" en la app
+  const nuevos = new Map(); // id → estado nuevo
+  const preciosConAviso = []; // [{ v, estado, aviso }]
 
   for (const v of vigias) {
     if (v.activo === false || !v.url) continue;
     const previo = sinMeta(estados.get(v.id));
-    let pagina = await traerConReintento(v.url, { fetchFn, pausaReintento });
-    let r = evaluar(v, pagina, previo, { ahora: ahora(), forzarLatido });
-    if (r.confirmar) {
-      await espera(pausaConfirmar);
-      pagina = await traerConReintento(v.url, { fetchFn, pausaReintento });
-      r = evaluar(v, pagina, previo, { ahora: ahora(), confirmacion: true, forzarLatido });
+    let r;
+    if (v.regla === "precio") {
+      // Los precios no cambian a cada rato: cada uno se revisa en su turno (~cada 4 h), salvo
+      // los nuevos, los que tienen un aviso pendiente y cuando pides "Revisar ahora".
+      const toca = todosLosPrecios || !previo || previo.avisoPendiente || tocaPrecio(v.id, ahora());
+      if (!toca) continue;
+      if (revisadas) await espera(pausaPrecios);
+      const pagina = await traerConReintento(v.url, { fetchFn, pausaReintento });
+      r = evaluarPrecio(v, pagina, previo, { ahora: ahora() });
+      const pendiente = r.estado.avisoPendiente || null;
+      if (r.aviso || pendiente) preciosConAviso.push({ v, estado: r.estado, aviso: r.aviso || pendiente, nuevo: !!r.aviso });
+    } else {
+      let pagina = await traerConReintento(v.url, { fetchFn, pausaReintento });
+      r = evaluar(v, pagina, previo, { ahora: ahora(), forzarLatido });
+      if (r.confirmar) {
+        await espera(pausaConfirmar);
+        pagina = await traerConReintento(v.url, { fetchFn, pausaReintento });
+        r = evaluar(v, pagina, previo, { ahora: ahora(), confirmacion: true, forzarLatido });
+      }
+      // Un aviso que no se pudo mandar la vez anterior se reintenta.
+      const pendiente = r.estado.avisoPendiente || null;
+      const porMandar = r.aviso || pendiente;
+      if (porMandar) {
+        const ok = await avisar(ajustes, porMandar, v.url, { fetchFn });
+        if (ok) avisos++;
+        r.estado.avisoPendiente = ok || !ajustes.ntfyTema ? null : porMandar;
+        if (r.aviso && r.estado.eventos?.[0]) r.estado.eventos[0].avisado = ok;
+      }
     }
     revisadas++;
-    const estado = r.estado;
-    // Un aviso que no se pudo mandar la vez anterior se reintenta.
-    const pendiente = estado.avisoPendiente || null;
-    const porMandar = r.aviso || pendiente;
-    if (porMandar) {
-      const ok = await avisar(ajustes, porMandar, v.url, { fetchFn });
-      if (ok) avisos++;
-      estado.avisoPendiente = ok || !ajustes.ntfyTema ? null : porMandar;
-      if (r.aviso && estado.eventos?.[0]) estado.eventos[0].avisado = ok;
+    nuevos.set(v.id, { previo, estado: r.estado });
+  }
+
+  // Las bajadas de precio de una ronda van en un solo aviso (en una oferta pueden bajar muchos a la vez).
+  if (preciosConAviso.length) {
+    let aviso;
+    let url;
+    if (preciosConAviso.length === 1) {
+      aviso = preciosConAviso[0].aviso;
+      url = preciosConAviso[0].v.url;
+    } else {
+      const lineas = preciosConAviso.map((x) => x.aviso.linea || x.aviso.titulo);
+      aviso = {
+        titulo: `Bajaron ${preciosConAviso.length} precios`,
+        mensaje: lineas.slice(0, 12).join("\n") + (lineas.length > 12 ? `\n…y ${lineas.length - 12} más` : ""),
+        prioridad: Math.max(...preciosConAviso.map((x) => x.aviso.prioridad || 4)),
+        etiquetas: ["chart_with_downwards_trend"],
+      };
+      url = urlApp ? `${urlApp}#precios` : "";
     }
-    if (!previo || estable(estado) !== estable(previo)) cambios.push(marca({ col: "estado", id: v.id, ...estado }));
+    const ok = await avisar(ajustes, aviso, url, { fetchFn });
+    if (ok) avisos++;
+    for (const x of preciosConAviso) {
+      x.estado.avisoPendiente = ok || !ajustes.ntfyTema ? null : x.aviso;
+      if (x.nuevo && x.estado.eventos?.[0]) x.estado.eventos[0].avisado = ok;
+    }
+  }
+
+  for (const [id, { previo, estado }] of nuevos) {
+    if (!previo || estable(estado) !== estable(previo)) cambios.push(marca({ col: "estado", id, ...estado }));
   }
 
   // Estados de vigías que ya no existen.
@@ -199,7 +243,8 @@ export async function principal(env = process.env) {
   }
   const [owner, repo] = (env.VIGIA_DATOS || "").split("/");
   const gh = createGithub({ owner, repo: repo || "vigia-datos", branch: "main", path: "datos.enc.json", token, fetchFn: fetch });
-  await ejecutar({ gh, clave, pedido: env.VIGIA_PEDIDO || "", log: (m) => console.log(m) });
+  const urlApp = owner ? `https://${owner.toLowerCase()}.github.io/${env.VIGIA_REPO_APP || "vigia-app"}/` : "";
+  await ejecutar({ gh, clave, pedido: env.VIGIA_PEDIDO || "", urlApp, log: (m) => console.log(m) });
   return 0;
 }
 

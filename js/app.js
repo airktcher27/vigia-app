@@ -2,7 +2,7 @@
 // estado del revisor automático (GitHub Actions) y sincronización cifrada.
 import { crearDocumento, ESTADOS } from "./comun/documento.js";
 import { aRegistros, desdeRegistros } from "./registros.js";
-import { describirRegla, nombreDe, opciones, REGLAS } from "./motor.js";
+import { describirRegla, nombreDe, opciones, REGLAS, formatoPrecio } from "./motor.js";
 import { VERSION, $, $$, nuevoId, clonar, escapar, preferencia, guardarPreferencia, temaAleatorio, hace, cuando, dominio } from "./nucleo.js";
 
 // Estilos del sistema de diseño "Apps de Mateo" (los colores están en css/temas.css).
@@ -40,6 +40,7 @@ function normalizarDatos(d) {
     v.donde = v.donde === "codigo" ? "codigo" : "visible";
     v.texto ??= "";
     v.activo = v.activo !== false;
+    if (v.regla === REGLAS.precio) v.objetivo = Number(v.objetivo) > 0 ? Number(v.objetivo) : null;
   }
   d.estados = d.estados && typeof d.estados === "object" ? d.estados : {};
   d.revisor ??= null;
@@ -155,7 +156,7 @@ async function consultarRondas() {
 }
 
 let pedido = null; // { id, desde }
-async function revisarAhora({ silencioso = false } = {}) {
+async function revisarAhora({ silencioso = false, precios = false } = {}) {
   const c = configGithub();
   if (!c) { abrirConectar(); return false; }
   if (pedido) return true;
@@ -163,7 +164,7 @@ async function revisarAhora({ silencioso = false } = {}) {
   pintarRevisor();
   try {
     await sync.sincronizar({ interactivo: !silencioso }); // primero suben las vigías nuevas o editadas
-    const id = nuevoId();
+    const id = (precios ? "p:" : "") + nuevoId(); // "p:" = revisar también todos los precios
     const r = await fetch(`https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(repoApp())}/actions/workflows/revisar.yml/dispatches`, {
       method: "POST",
       headers: { ...cabeceras(c.token), "Content-Type": "application/json" },
@@ -181,7 +182,7 @@ async function revisarAhora({ silencioso = false } = {}) {
     }
     pedido = { id, desde: Date.now() };
     pintarRevisor();
-    mostrarToast(silencioso ? "Guardada · pedí una primera revisión" : "Revisando… tarda cerca de un minuto");
+    mostrarToast(silencioso ? "Guardado · pedí una primera revisión" : precios ? "Revisando los precios… tarda unos minutos" : "Revisando… tarda cerca de un minuto");
     setTimeout(seguirPedido, 15000);
     return true;
   } catch {
@@ -197,7 +198,7 @@ async function seguirPedido() {
   await sync.sincronizar();
   if (!pedido?.id || revisarPedido()) return; // ya llegó (pudo atenderse al sincronizar)
   consultarRondas();
-  if (Date.now() - pedido.desde > 4 * 60 * 1000) {
+  if (Date.now() - pedido.desde > (pedido.id.startsWith("p:") ? 9 : 4) * 60 * 1000) {
     pedido = null;
     pintarRevisor();
     mostrarToast("La revisión está tardando; los resultados llegarán solos.");
@@ -219,9 +220,31 @@ function revisarPedido() {
 // ---------- pintar ----------
 function pintar() {
   pintarRevisor();
+  pintarVista();
   pintarLista();
+  pintarPrecios();
   if ($("#dialogo-detalle").open) pintarDetalle();
 }
+
+// ---------- pestañas: Páginas / Precios ----------
+let vista = location.hash === "#precios" ? "precios" : preferencia("vista", "paginas");
+function pintarVista() {
+  for (const b of $$("#pestanas [data-vista]")) b.setAttribute("aria-pressed", String(b.dataset.vista === vista));
+  $("#vista-paginas").classList.toggle("oculto", vista !== "paginas");
+  $("#vista-precios").classList.toggle("oculto", vista !== "precios");
+  const nuevos = datos.vigias.filter((v) => v.regla === REGLAS.precio && hayNovedad(v)).length;
+  const ins = $("#insignia-precios");
+  ins.textContent = nuevos;
+  ins.classList.toggle("oculto", !nuevos);
+}
+$("#pestanas").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-vista]");
+  if (!b) return;
+  vista = b.dataset.vista;
+  guardarPreferencia("vista", vista);
+  if (location.hash === "#precios") history.replaceState(null, "", location.pathname + location.search);
+  pintarVista();
+});
 
 function textoRevisor() {
   if (!configGithub()) return { tono: "apagado", texto: "Conecta la app con GitHub para que el revisor pueda leer lo que vigilas." };
@@ -274,16 +297,19 @@ const hayNovedad = (v) => {
   return !!e?.eventos?.some((x) => x.tipo === "cumple" && x.t > (v.visto || 0));
 };
 
+const paginas = () => datos.vigias.filter((v) => v.regla !== REGLAS.precio);
+const preciosVigias = () => datos.vigias.filter((v) => v.regla === REGLAS.precio);
+
 function pintarLista() {
   const lista = $("#lista");
-  if (!datos.vigias.length) {
+  if (!paginas().length) {
     lista.innerHTML = `<div class="vacio-grande">
       <p><b>Aún no vigilas ninguna página.</b></p>
       <p>Pega el enlace de una página y dime qué esperar: que aparezca o desaparezca un texto, o que cambie. Te aviso al celular.</p>
     </div>`;
     return;
   }
-  lista.innerHTML = datos.vigias.map((v) => {
+  lista.innerHTML = paginas().map((v) => {
     const e = datos.estados[v.id];
     const s = situacion(v);
     const ultimo = e?.eventos?.[0];
@@ -319,6 +345,7 @@ const ICONO_EVENTO = { inicio: "●", cumple: "★", vuelve: "↺", error: "!", 
 function pintarDetalle() {
   const v = datos.vigias.find((x) => x.id === detalleId);
   if (!v) { $("#dialogo-detalle").close(); return; }
+  if (v.regla === REGLAS.precio) { pintarDetallePrecio(v); return; }
   const e = datos.estados[v.id];
   const s = situacion(v);
   const rev = revisadaEn(v);
@@ -364,6 +391,8 @@ function abrirDetalle(id) {
     v.visto = Date.now();
     guardar();
     pintarLista();
+    pintarPrecios();
+    pintarVista();
   }
 }
 
@@ -396,6 +425,269 @@ $("#boton-editar").addEventListener("click", () => {
   abrirVigia(detalleId);
 });
 
+// ---------- precios ----------
+const GRUPOS = { carrito: "Carrito", guardado: "Guardados" };
+let filtroPrecios = preferencia("filtroPrecios", "todos");
+let ordenPrecios = preferencia("ordenPrecios", "reciente");
+
+const cambioPct = (e) => (e?.inicial && e?.precio != null ? Math.round(((e.precio - e.inicial) / e.inicial) * 100) : 0);
+const ultimaBaja = (e) => e?.eventos?.find((x) => x.tipo === "cumple")?.t || 0;
+
+// Línea escalonada del historial de precios (hasta hoy).
+function trazo(e, ancho, alto, margen = 2) {
+  const h = (e?.historial || []).filter((p) => p[1] > 0);
+  if (!h.length) return null;
+  const pts = [...h, [Math.max(Date.now(), h.at(-1)[0] + 1), h.at(-1)[1]]];
+  const t0 = pts[0][0];
+  const t1 = pts.at(-1)[0];
+  const precios = pts.map((p) => p[1]);
+  let min = Math.min(...precios);
+  let max = Math.max(...precios);
+  if (max === min) { max += 1; min -= 1; }
+  const x = (t) => margen + ((t - t0) / (t1 - t0 || 1)) * (ancho - 2 * margen);
+  const y = (p) => margen + (1 - (p - min) / (max - min)) * (alto - 2 * margen);
+  let d = `M${x(pts[0][0]).toFixed(1)} ${y(pts[0][1]).toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) d += ` H${x(pts[i][0]).toFixed(1)} V${y(pts[i][1]).toFixed(1)}`;
+  return { d, x, y, min, max, t0, t1, cambios: h };
+}
+
+function miniGrafica(e) {
+  const t = trazo(e, 72, 26);
+  if (!t || t.cambios.length < 2) return `<svg class="mini-grafica" viewBox="0 0 72 26" aria-hidden="true"><path d="M2 13 H70" class="plana"/></svg>`;
+  return `<svg class="mini-grafica" viewBox="0 0 72 26" aria-hidden="true"><path d="${t.d}"/></svg>`;
+}
+
+function filaPrecio(v) {
+  const e = datos.estados[v.id];
+  const c = cambioPct(e);
+  const nombre = v.nombre || e?.nombreProducto || nombreDe(v);
+  let precio;
+  if (!v.activo) precio = `<span class="sutil">En pausa</span>`;
+  else if (e?.precio != null) precio = `<b>${escapar(formatoPrecio(e.precio, e.moneda))}</b>${c ? `<span class="fp-cambio ${c < 0 ? "baja" : "sube"}">${c < 0 ? "▼" : "▲"} ${Math.abs(c)} %</span>` : ""}`;
+  else if (e?.error) precio = `<span class="texto-alerta">Sin precio</span>`;
+  else precio = `<span class="sutil">Pendiente</span>`;
+  const meta = [
+    v.grupo ? GRUPOS[v.grupo] : dominio(v.url),
+    e?.disponible === false ? `<span class="texto-alerta">agotado</span>` : "",
+    e?.minimo && e.precio > e.minimo ? `mínimo <span class="sin-corte">${escapar(formatoPrecio(e.minimo, e.moneda))}</span>` : e?.minimo && e.historial?.length > 1 ? "en su mínimo" : "",
+    v.objetivo ? `objetivo <span class="sin-corte">${escapar(formatoPrecio(v.objetivo, e?.moneda))}</span>` : "",
+  ].filter(Boolean).join(" · ");
+  return `<button type="button" class="fila-precio" data-id="${escapar(v.id)}">
+    <span class="fp-portada">${e?.imagen ? `<img src="${escapar(e.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
+    <span class="fp-info">
+      <span class="fp-nombre">${hayNovedad(v) ? `<span class="insignia">Nuevo</span> ` : ""}${escapar(nombre)}</span>
+      <span class="fp-meta">${meta}</span>
+    </span>
+    ${miniGrafica(e)}
+    <span class="fp-precio">${precio}</span>
+  </button>`;
+}
+
+function pintarPrecios() {
+  const todos = preciosVigias();
+  const cuenta = (g) => todos.filter((v) => g === "todos" || v.grupo === g || (g === "otros" && !v.grupo)).length;
+  const filtros = [["todos", "Todos"], ["carrito", "Carrito"], ["guardado", "Guardados"], ["otros", "Otros"]].filter(([g]) => g === "todos" || cuenta(g));
+  if (!filtros.some(([g]) => g === filtroPrecios)) filtroPrecios = "todos";
+  $("#filtros-precios").innerHTML = filtros.map(([g, n]) => `<button type="button" class="chip" data-filtro="${g}" aria-pressed="${g === filtroPrecios}">${n} <span class="sutil">${cuenta(g)}</span></button>`).join("");
+  $("#orden-precios").value = ordenPrecios;
+  $("#herramientas-precios").classList.toggle("oculto", !todos.length);
+
+  const carrito = todos.filter((v) => v.grupo === "carrito" && datos.estados[v.id]?.precio != null);
+  const semana = Date.now() - 7 * 864e5;
+  const bajaron = todos.filter((v) => ultimaBaja(datos.estados[v.id]) > semana).length;
+  $("#resumen-precios").innerHTML = todos.length
+    ? [
+        `${todos.length} ${todos.length === 1 ? "producto" : "productos"} · se revisan cada ~4 horas`,
+        carrito.length ? `tu carrito suma <b>${escapar(formatoPrecio(carrito.reduce((s, v) => s + datos.estados[v.id].precio, 0)))}</b>` : "",
+        bajaron ? `<b>${bajaron}</b> bajaron esta semana` : "",
+      ].filter(Boolean).join(" · ")
+    : "";
+
+  const lista = $("#lista-precios");
+  if (!todos.length) {
+    lista.innerHTML = `<div class="vacio-grande">
+      <p><b>Aún no sigues ningún precio.</b></p>
+      <p>Trae los libros de tu carro y de «Guardado para más tarde» de Buscalibre, o pega el enlace de cualquier producto.</p>
+      <p><button type="button" class="boton primario" data-accion-app="importar">Importar de Buscalibre</button></p>
+    </div>`;
+    return;
+  }
+  const vis = todos.filter((v) => filtroPrecios === "todos" || v.grupo === filtroPrecios || (filtroPrecios === "otros" && !v.grupo));
+  const nombre = (v) => (v.nombre || datos.estados[v.id]?.nombreProducto || "").toLocaleLowerCase("es");
+  const ord = {
+    reciente: (a, b) => ultimaBaja(datos.estados[b.id]) - ultimaBaja(datos.estados[a.id]) || cambioPct(datos.estados[a.id]) - cambioPct(datos.estados[b.id]),
+    rebaja: (a, b) => cambioPct(datos.estados[a.id]) - cambioPct(datos.estados[b.id]),
+    barato: (a, b) => (datos.estados[a.id]?.precio ?? Infinity) - (datos.estados[b.id]?.precio ?? Infinity),
+    nombre: (a, b) => nombre(a).localeCompare(nombre(b), "es"),
+  }[ordenPrecios];
+  lista.innerHTML = vis.sort(ord).map(filaPrecio).join("");
+}
+
+$("#filtros-precios").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filtro]");
+  if (!b) return;
+  filtroPrecios = b.dataset.filtro;
+  guardarPreferencia("filtroPrecios", filtroPrecios);
+  pintarPrecios();
+});
+$("#orden-precios").addEventListener("change", (e) => {
+  ordenPrecios = e.target.value;
+  guardarPreferencia("ordenPrecios", ordenPrecios);
+  pintarPrecios();
+});
+$("#lista-precios").addEventListener("click", (e) => {
+  const t = e.target.closest(".fila-precio");
+  if (t) abrirDetalle(t.dataset.id);
+});
+
+function graficaGrande(e) {
+  const W = 560, H = 170, M = 6;
+  const t = trazo(e, W, H, M);
+  if (!t) return "";
+  const f = (p) => formatoPrecio(p, e.moneda);
+  const fecha = (ts) => new Date(ts).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+  const puntos = t.cambios.map(([ts, p]) => `<circle cx="${t.x(ts).toFixed(1)}" cy="${t.y(p).toFixed(1)}" r="3.2"><title>${escapar(f(p))} · ${escapar(fecha(ts))}</title></circle>`).join("");
+  return `<figure class="grafica-precio">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Historial del precio">
+      <line x1="0" x2="${W}" y1="${t.y(t.max).toFixed(1)}" y2="${t.y(t.max).toFixed(1)}" class="guia"/>
+      <line x1="0" x2="${W}" y1="${t.y(t.min).toFixed(1)}" y2="${t.y(t.min).toFixed(1)}" class="guia"/>
+      <path d="${t.d}"/>${puntos}
+    </svg>
+    <figcaption><span>${escapar(fecha(t.t0))}</span><span>${t.cambios.length > 1 ? `entre ${escapar(f(e.minimo))} y ${escapar(f(e.maximo))}` : "sin cambios todavía"}</span><span>hoy</span></figcaption>
+  </figure>`;
+}
+
+function pintarDetallePrecio(v) {
+  const e = datos.estados[v.id];
+  const f = (p) => formatoPrecio(p, e?.moneda);
+  const c = cambioPct(e);
+  const nombre = v.nombre || e?.nombreProducto || nombreDe(v);
+  const pildora = !v.activo ? ["pausada", "En pausa"] : e?.error ? ["alerta", "Sin precio"] : e?.disponible === false ? ["alerta", "Agotado"]
+    : !e?.precio ? ["espera", "Pendiente"] : c < 0 ? ["cumple", `▼ ${Math.abs(c)} %`] : c > 0 ? ["espera", `▲ ${c} %`] : ["bien", "Igual"];
+  const eventos = e?.eventos || [];
+  $("#detalle").innerHTML = `
+    <div class="detalle-cabeza">
+      <h2>${escapar(nombre)}</h2>
+      <span class="pildora" data-clase="${pildora[0]}">${escapar(pildora[1])}</span>
+    </div>
+    <a class="enlace-pagina" href="${escapar(v.url)}" target="_blank" rel="noopener noreferrer">${escapar(dominio(v.url))}${v.grupo ? ` · ${GRUPOS[v.grupo]}` : ""} ↗</a>
+    ${e?.precio != null ? `
+    <div class="precio-grande">
+      ${e.imagen ? `<img src="${escapar(e.imagen)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <div>
+        <b>${escapar(f(e.precio))}</b>
+        ${e.precioLista ? `<s class="sutil">${escapar(f(e.precioLista))}</s>` : ""}
+        <div class="datos-precio">
+          <span>Al empezar<b>${escapar(f(e.inicial))}</b></span>
+          <span>Mínimo<b>${escapar(f(e.minimo))}</b></span>
+          <span>Máximo<b>${escapar(f(e.maximo))}</b></span>
+        </div>
+      </div>
+    </div>
+    ${graficaGrande(e)}
+    <p class="sutil detalle-revisada">Siguiendo desde ${escapar(cuando(e.desde))} · se revisa cada ~4 horas.</p>` : `<p class="sutil detalle-revisada">${e?.error ? `<span class="texto-alerta">${escapar(e.error)}</span>` : "Aún no tengo el precio: el revisor lo trae en los próximos minutos."}</p>`}
+    <label class="campo campo-objetivo"><span>Precio objetivo <span class="sutil">(te aviso con prioridad máxima si llega)</span></span>
+      <input type="number" id="objetivo-detalle" min="0" step="any" inputmode="numeric" value="${v.objetivo || ""}" placeholder="Sin objetivo"></label>
+    <h3>Historial</h3>
+    ${eventos.length ? `<ol class="historial">${eventos.map((x) => `
+      <li data-tipo="${escapar(x.tipo)}">
+        <span class="ev-icono" aria-hidden="true">${x.tipo === "cumple" ? "▼" : x.tipo === "sube" ? "▲" : ICONO_EVENTO[x.tipo] || "·"}</span>
+        <div class="ev-cuerpo">
+          <span class="ev-texto">${escapar(x.texto)}</span>
+          <span class="ev-fecha">${escapar(cuando(x.t))}${x.avisado === true ? " · te avisé al celular" : x.avisado === false ? ` · <span class="texto-alerta">no pude avisarte al celular</span>` : ""}</span>
+        </div>
+      </li>`).join("")}</ol>` : `<p class="sutil">Todavía no hay nada.</p>`}`;
+  $("#boton-pausar").textContent = v.activo ? "Pausar" : "Reanudar";
+}
+
+$("#detalle").addEventListener("change", (e) => {
+  if (e.target.id !== "objetivo-detalle") return;
+  const v = datos.vigias.find((x) => x.id === detalleId);
+  if (!v) return;
+  const n = Number(e.target.value);
+  v.objetivo = n > 0 ? n : null;
+  guardar();
+  pintarPrecios();
+  mostrarToast(v.objetivo ? `Objetivo: ${formatoPrecio(v.objetivo)}` : "Sin precio objetivo");
+});
+
+// ---------- importar de Buscalibre ----------
+// El botón de la barra de favoritos corre en la página del carro (con tu sesión) y abre Vigía con
+// #importar=[{id, enlace, título, c|g}]. Solo lee títulos y enlaces; no toca la cuenta.
+const APP_URL = new URL("./", location.href).href;
+const MARCADOR = `javascript:(()=>{if(!/buscalibre\\./.test(location.host)){alert('Ábrelo en tu carro de Buscalibre.');return}var L=[],V={},c=document.querySelector('.tus-productos');function add(a,g){var m=a.href.match(/\\/pb?\\/(\\d+)/);if(!m||V[m[1]])return;var i=a.querySelector('img'),t=(a.title||(i&&i.alt)||a.textContent||'').trim();if(!t)return;V[m[1]]=1;L.push([m[1],a.href.split('?')[0],t.slice(0,120),g])}if(c)c.querySelectorAll('a[href*="/p"]').forEach(function(a){add(a,'c')});var h=[].find.call(document.querySelectorAll('.cv3-seccion-header'),function(e){return/Guardado/.test(e.textContent)});if(h)h.parentElement.querySelectorAll('a[href*="/p/"]').forEach(function(a){if(!c||!c.contains(a))add(a,'g')});if(!L.length){alert('No encontré libros. Abre tu carro de Buscalibre con la sesión iniciada.');return}window.open('${APP_URL}#importar='+encodeURIComponent(JSON.stringify({s:location.host,l:L})))})()`;
+$("#enlace-marcador").href = MARCADOR;
+$("#enlace-marcador").addEventListener("click", (e) => { e.preventDefault(); mostrarToast("Arrástralo a la barra de favoritos (no lo toques aquí)."); });
+
+let importacion = null;
+function leerImportacion() {
+  const h = location.hash;
+  if (!h.startsWith("#importar=")) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    const j = JSON.parse(decodeURIComponent(h.slice("#importar=".length)));
+    const host = String(j.s || "www.buscalibre.com.co");
+    const lista = (j.l || []).filter((x) => Array.isArray(x) && /^\d+$/.test(x[0]) && /^https:\/\/[^/]*buscalibre\./.test(x[1]))
+      .map(([id, url, titulo, g]) => ({ id: `bl-${id}`, url, titulo: String(titulo || "").slice(0, 120), grupo: g === "c" ? "carrito" : "guardado" }));
+    return lista.length ? { host, lista } : null;
+  } catch {
+    return null;
+  }
+}
+
+function abrirImportar(imp) {
+  importacion = imp;
+  const ids = new Set(imp.lista.map((x) => x.id));
+  const existentes = new Map(datos.vigias.map((v) => [v.id, v]));
+  const nuevos = imp.lista.filter((x) => !existentes.has(x.id));
+  const cambian = imp.lista.filter((x) => existentes.has(x.id) && existentes.get(x.id).grupo !== x.grupo);
+  const ya = imp.lista.length - nuevos.length;
+  const fuera = datos.vigias.filter((v) => v.tienda === "buscalibre" && !ids.has(v.id));
+  const nC = imp.lista.filter((x) => x.grupo === "carrito").length;
+  $("#importar-cuerpo").innerHTML = `
+    <h2>Importar de Buscalibre</h2>
+    <p>Encontré <b>${nC}</b> en tu carro y <b>${imp.lista.length - nC}</b> en «Guardado para más tarde».</p>
+    <ul class="resumen-importar">
+      <li><b>${nuevos.length}</b> ${nuevos.length === 1 ? "nuevo" : "nuevos"} para seguir</li>
+      ${ya ? `<li><b>${ya}</b> ya los sigo${cambian.length ? ` (${cambian.length} cambiaron de lista)` : ""}</li>` : ""}
+    </ul>
+    ${fuera.length ? `<label class="casilla"><input type="checkbox" id="quitar-fuera" checked> Dejar de seguir ${fuera.length === 1 ? "el que ya no está" : `los ${fuera.length} que ya no están`} en tu carro ni en guardados</label>
+      <details class="detalles-fuera"><summary>Ver cuáles</summary><ul>${fuera.map((v) => `<li>${escapar(v.nombre || nombreDe(v))}</li>`).join("")}</ul></details>` : ""}
+    ${nuevos.length ? `<details class="detalles-fuera"><summary>Ver los nuevos</summary><ul>${nuevos.map((x) => `<li>${escapar(x.titulo)} <span class="sutil">· ${GRUPOS[x.grupo]}</span></li>`).join("")}</ul></details>` : ""}
+    <p class="ayuda">Te aviso cuando alguno baje al menos 5 % o llegue a su precio más bajo; si bajan varios a la vez, en un solo aviso.</p>`;
+  $("#boton-importar-ok").textContent = nuevos.length ? `Seguir ${nuevos.length === 1 ? "su precio" : `${nuevos.length} precios`}` : "Actualizar";
+  $("#dialogo-importar").showModal();
+}
+
+$("#boton-importar-ok").addEventListener("click", () => {
+  if (!importacion) return;
+  const ahora = Date.now();
+  let nuevos = 0;
+  for (const x of importacion.lista) {
+    const v = datos.vigias.find((y) => y.id === x.id);
+    if (v) { v.grupo = x.grupo; v.tienda = "buscalibre"; if (!v.nombre) v.nombre = x.titulo; continue; }
+    datos.vigias.push({ id: x.id, nombre: x.titulo, url: x.url, regla: REGLAS.precio, texto: "", donde: "visible", urgente: false, activo: true, grupo: x.grupo, tienda: "buscalibre", objetivo: null, creada: ahora });
+    nuevos++;
+  }
+  let quitados = 0;
+  if ($("#quitar-fuera")?.checked) {
+    const ids = new Set(importacion.lista.map((x) => x.id));
+    const antes = datos.vigias.length;
+    datos.vigias = datos.vigias.filter((v) => v.tienda !== "buscalibre" || ids.has(v.id));
+    quitados = antes - datos.vigias.length;
+  }
+  importacion = null;
+  guardar();
+  $("#dialogo-importar").close();
+  vista = "precios";
+  guardarPreferencia("vista", vista);
+  pintar();
+  mostrarToast([nuevos ? `Siguiendo ${nuevos} ${nuevos === 1 ? "precio nuevo" : "precios nuevos"}` : "Listas actualizadas", quitados ? `${quitados} quitados` : ""].filter(Boolean).join(" · "));
+  if (nuevos && configGithub()) setTimeout(() => revisarAhora({ silencioso: true }), 1500);
+});
+
+$("#boton-importar").addEventListener("click", () => $("#dialogo-marcador").showModal());
+
 // ---------- crear / editar ----------
 let editandoId = null;
 let dondeElegido = "visible";
@@ -409,22 +701,25 @@ function leerFormulario() {
     texto: f.texto.value.trim(),
     donde: dondeElegido,
     urgente: f.urgente.checked,
+    objetivo: Number(f.objetivo.value) > 0 ? Number(f.objetivo.value) : null,
   };
 }
 
 function actualizarFormulario() {
   const v = leerFormulario();
   const cambia = v.regla === REGLAS.cambia;
-  $("#campos-texto").classList.toggle("oculto", cambia);
+  const precio = v.regla === REGLAS.precio;
+  $("#campos-texto").classList.toggle("oculto", cambia || precio);
+  $("#campos-precio").classList.toggle("oculto", !precio);
   $("#ayuda-cambia").classList.toggle("oculto", !cambia);
-  $("#form-vigia").texto.required = !cambia;
+  $("#form-vigia").texto.required = !cambia && !precio;
   $("#etiqueta-texto").textContent = v.regla === REGLAS.aparece ? "Texto que debe aparecer" : "Texto que debe desaparecer";
   $("#form-vigia").texto.placeholder = v.regla === REGLAS.aparece ? "p. ej. Inscripciones abiertas" : "p. ej. Agenda cerrada";
   for (const b of $("#opciones-donde").children) b.setAttribute("aria-pressed", String(b.dataset.donde === dondeElegido));
   $("#ayuda-donde").innerHTML = dondeElegido === "codigo"
     ? "Busca también en nombres de imágenes, enlaces y textos ocultos. Úsalo cuando lo que ves está dentro de una imagen."
     : "Busca en el texto que se lee en la página. Si lo que ves está dentro de una imagen (como «Agenda cerrada» en el SAP), elige <b>En todo el código</b>.";
-  $("#resumen-regla").textContent = !cambia && !v.texto ? "" : describirRegla(v) + ".";
+  $("#resumen-regla").textContent = !cambia && !precio && !v.texto ? "" : describirRegla(v) + ".";
 }
 
 function abrirVigia(id, preset = null) {
@@ -432,12 +727,13 @@ function abrirVigia(id, preset = null) {
   const f = $("#form-vigia");
   f.reset();
   const v = id ? datos.vigias.find((x) => x.id === id) : preset || {};
-  $("#titulo-vigia").textContent = id ? "Editar vigía" : "Vigilar una página";
+  $("#titulo-vigia").textContent = id ? "Editar vigía" : preset?.regla === REGLAS.precio ? "Seguir un precio" : "Vigilar una página";
   f.url.value = v.url || "";
   f.nombre.value = v.nombre || "";
   f.regla.value = v.regla || REGLAS.desaparece;
   f.texto.value = v.texto || "";
   f.urgente.checked = !!v.urgente;
+  f.objetivo.value = v.objetivo || "";
   dondeElegido = v.donde === "codigo" ? "codigo" : "visible";
   $("#error-vigia").textContent = "";
   actualizarFormulario();
@@ -464,12 +760,13 @@ $("#form-vigia").addEventListener("submit", (e) => {
     $("#error-vigia").textContent = "Ese enlace no parece válido. Cópialo de la barra de direcciones.";
     return;
   }
-  if (v.regla !== REGLAS.cambia && !opciones(v.texto).length) {
+  if (v.regla !== REGLAS.cambia && v.regla !== REGLAS.precio && !opciones(v.texto).length) {
     $("#error-vigia").textContent = "Escribe el texto que debo buscar.";
     return;
   }
   const nueva = !editandoId;
-  const datosVigia = { ...v, url: url.href, texto: v.regla === REGLAS.cambia ? "" : v.texto };
+  const datosVigia = { ...v, url: url.href, texto: v.regla === REGLAS.cambia || v.regla === REGLAS.precio ? "" : v.texto };
+  if (v.regla !== REGLAS.precio) delete datosVigia.objetivo;
   if (nueva) {
     datos.vigias.push({ id: nuevoId(), ...datosVigia, activo: true, creada: Date.now() });
   } else {
@@ -484,6 +781,7 @@ $("#form-vigia").addEventListener("submit", (e) => {
 });
 
 $("#boton-nueva").addEventListener("click", () => abrirVigia(null));
+$("#boton-nuevo-precio").addEventListener("click", () => abrirVigia(null, { regla: REGLAS.precio }));
 
 // Enlace con la vigía ya llenada: #vigilar?url=…&texto=…&regla=…&donde=…&nombre=…&urgente=1
 function presetDelEnlace() {
@@ -544,14 +842,16 @@ function mostrarToast(texto, { largo = false } = {}) {
 
 // ---------- clics generales ----------
 document.addEventListener("click", (e) => {
-  if (e.target.closest("#boton-revisar")) { revisarAhora(); return; }
+  if (e.target.closest("#boton-revisar")) { revisarAhora({ precios: vista === "precios" }); return; }
   const b = e.target.closest("[data-accion-app]");
   if (b) {
     switch (b.dataset.accionApp) {
       case "conectar": abrirConectar(); break;
       case "desbloquear": sync.sincronizar({ interactivo: true }); break;
       case "reintentar": case "sincronizar-ya": sync.sincronizar({ interactivo: true }); break;
-      case "revisar": revisarAhora(); break;
+      case "revisar": revisarAhora({ precios: datos.vigias.find((x) => x.id === detalleId)?.regla === REGLAS.precio && !!$("#dialogo-detalle").open }); break;
+      case "revisar-precios": revisarAhora({ precios: true }); break;
+      case "importar": $("#dialogo-marcador").showModal(); break;
       case "ajustes-ntfy": abrirAjustes().then(() => $("#form-ntfy").scrollIntoView({ block: "start" })); break;
       case "olvidar-clave":
         if (confirm("¿Olvidar la contraseña en este dispositivo? Se pedirá otra vez al sincronizar.")) sync.olvidarContrasena();
@@ -784,12 +1084,17 @@ listo = true;
 pintar();
 pintarEstadoSync(sync.estado, sync.mensaje);
 const preset = presetDelEnlace();
+const importada = leerImportacion();
 sync.iniciar();
 consultarRondas();
 if (preset) abrirVigia(null, preset);
+if (importada) abrirImportar(importada);
 window.addEventListener("hashchange", () => {
   const p = presetDelEnlace();
   if (p) abrirVigia(null, p);
+  const imp = leerImportacion();
+  if (imp) abrirImportar(imp);
+  if (location.hash === "#precios") { vista = "precios"; pintarVista(); }
 });
 
 // Mientras la app está abierta: refresca el estado del revisor y lo que encontró.

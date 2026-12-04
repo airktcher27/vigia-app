@@ -34,9 +34,9 @@
       if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
     } catch {}
   </script>
-  <link rel="stylesheet" href="css/temas.css?v=0.1.0">
-  <link rel="stylesheet" href="css/estilos.css?v=0.1.0">
-  <link rel="stylesheet" href="css/gatitos.css?v=0.1.0">
+  <link rel="stylesheet" href="css/temas.css?v=0.2.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.2.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.2.0">
 </head>
 <body>
   <header class="barra">
@@ -56,11 +56,40 @@
 
     <section id="revisor" class="revisor" aria-live="polite"></section>
 
-    <div class="cabeza-lista">
-      <h1>Lo que vigilo</h1>
-      <button type="button" class="boton primario" id="boton-nueva">+ Vigilar una página</button>
-    </div>
-    <div id="lista" class="lista-vigias"></div>
+    <nav class="pestanas-vista" id="pestanas" aria-label="Secciones">
+      <button type="button" data-vista="paginas">Páginas</button>
+      <button type="button" data-vista="precios">Precios <span class="insignia oculto" id="insignia-precios"></span></button>
+    </nav>
+
+    <section id="vista-paginas">
+      <div class="cabeza-lista">
+        <h1>Lo que vigilo</h1>
+        <button type="button" class="boton primario" id="boton-nueva">+ Vigilar una página</button>
+      </div>
+      <div id="lista" class="lista-vigias"></div>
+    </section>
+
+    <section id="vista-precios" class="oculto">
+      <div class="cabeza-lista">
+        <h1>Precios</h1>
+        <div class="botones-fila">
+          <button type="button" class="boton" id="boton-importar">Importar de Buscalibre</button>
+          <button type="button" class="boton primario" id="boton-nuevo-precio">+ Seguir un precio</button>
+        </div>
+      </div>
+      <p class="resumen-precios" id="resumen-precios"></p>
+      <div class="herramientas-precios" id="herramientas-precios">
+        <div class="chips" id="filtros-precios"></div>
+        <label class="orden"><span class="sutil">Orden</span>
+          <select id="orden-precios" class="selector">
+            <option value="reciente">Bajaron hace poco</option>
+            <option value="rebaja">Más rebajados</option>
+            <option value="barato">Más baratos</option>
+            <option value="nombre">Nombre</option>
+          </select></label>
+      </div>
+      <div id="lista-precios" class="lista-precios"></div>
+    </section>
   </main>
 
   <!-- Vigía: crear / editar -->
@@ -77,6 +106,7 @@
             <label><input type="radio" name="regla" value="desaparece" checked><span>desaparezca un texto</span></label>
             <label><input type="radio" name="regla" value="aparece"><span>aparezca un texto</span></label>
             <label><input type="radio" name="regla" value="cambia"><span>cambie la página</span></label>
+            <label><input type="radio" name="regla" value="precio"><span>baje el precio</span></label>
           </div>
         </div>
         <div id="campos-texto">
@@ -90,6 +120,11 @@
             </div>
             <div class="ayuda" id="ayuda-donde"></div>
           </div>
+        </div>
+        <div id="campos-precio" class="oculto">
+          <label class="campo"><span>Precio objetivo <span class="sutil">(opcional)</span></span>
+            <input type="number" name="objetivo" min="0" step="any" inputmode="numeric" placeholder="p. ej. 60000">
+            <div class="ayuda">Te aviso cuando baje al menos 5 % o llegue a su precio más bajo; si llega a este precio, con prioridad máxima. Funciona con tiendas que publican el precio en el formato estándar (Buscalibre y la mayoría).</div></label>
         </div>
         <p class="ayuda oculto" id="ayuda-cambia">Te aviso cada vez que cambie el texto de la página, con las líneas nuevas. Sirve para páginas sencillas; en las que tienen fechas o contadores que cambian solos, mejor vigila un texto.</p>
         <label class="casilla"><input type="checkbox" name="urgente"> Aviso urgente <span class="sutil">(prioridad máxima en ntfy)</span></label>
@@ -112,6 +147,31 @@
       <button type="button" class="boton" id="boton-editar">Editar</button>
       <button type="button" class="boton primario" data-cerrar>Listo</button>
     </div>
+  </dialog>
+
+  <!-- Importar de Buscalibre -->
+  <dialog id="dialogo-importar" class="dialogo-ancho">
+    <div class="dialogo-cuerpo" id="importar-cuerpo"></div>
+    <div class="dialogo-pie">
+      <button type="button" class="boton" data-cerrar>Cancelar</button>
+      <button type="button" class="boton primario" id="boton-importar-ok">Seguir sus precios</button>
+    </div>
+  </dialog>
+
+  <!-- Botón para traer el carro -->
+  <dialog id="dialogo-marcador" class="dialogo-ancho">
+    <div class="dialogo-cuerpo">
+      <h2>Importar tu carro de Buscalibre</h2>
+      <p>Tu carro solo lo puedes ver tú con tu sesión, así que lo trae un botón que pones en tu barra de favoritos (en el PC):</p>
+      <ol class="pasos">
+        <li>Muestra la barra de favoritos del navegador (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>).</li>
+        <li>Arrastra este botón a la barra: <a class="marcador" id="enlace-marcador" href="#">Vigía · importar</a></li>
+        <li>Abre tu <a href="https://www.buscalibre.com.co/v2/carro" target="_blank" rel="noopener">carro de Buscalibre</a> con tu sesión iniciada.</li>
+        <li>Toca <b>Vigía · importar</b> en la barra: se abre Vigía con los libros del carro y de «Guardado para más tarde».</li>
+      </ol>
+      <p class="ayuda">Cuando agregues o quites libros, vuelve a tocarlo: añade los nuevos y te deja dejar de seguir los que ya no están. El botón solo lee los títulos y enlaces de esa página; no toca tu cuenta.</p>
+    </div>
+    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
   </dialog>
 
   <!-- Ajustes -->
@@ -206,6 +266,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=0.1.0"></script>
+  <script type="module" src="js/app.js?v=0.2.0"></script>
 </body>
 </html>

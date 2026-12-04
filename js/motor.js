@@ -11,6 +11,7 @@ export const REGLAS = {
   desaparece: "desaparece",
   aparece: "aparece",
   cambia: "cambia",
+  precio: "precio",
 };
 
 // ---------- texto ----------
@@ -150,6 +151,10 @@ const comillas = (t) => `«${t}»`;
 const listaOpciones = (t) => opciones(t).map(comillas).join(" o ");
 
 export function describirRegla(v) {
+  if (v.regla === REGLAS.precio) {
+    const obj = Number(v.objetivo) > 0 ? ` (y con prioridad máxima si llega a ${formatoPrecio(Number(v.objetivo))})` : "";
+    return `Te aviso cuando baje el precio${obj}`;
+  }
   if (v.regla === REGLAS.cambia) return "Te aviso cuando cambie el texto de la página";
   const donde = v.donde === "codigo" ? " del código" : "";
   if (v.regla === REGLAS.aparece) return `Te aviso cuando aparezca ${listaOpciones(v.texto)}${donde ? " en el código" : ""}`;
@@ -306,4 +311,165 @@ export function evaluar(v, pagina, previo, { ahora = Date.now(), confirmacion = 
   if (e.revisadaEn === base?.revisadaEn && base?.largo) e.largo = base.largo;
 
   return { estado: e, aviso, confirmar: false };
+}
+
+// =====================================================================
+// Precios
+// =====================================================================
+export const UMBRAL_BAJA = 0.05; // avisa si baja al menos 5 %
+export const CICLO_PRECIOS = 48; // un libro se revisa cada 48 rondas de 5 min (~4 h)
+const MAX_HISTORIAL = 80;
+
+function recorrerJson(nodo, visitar) {
+  if (Array.isArray(nodo)) { for (const x of nodo) recorrerJson(x, visitar); return; }
+  if (nodo && typeof nodo === "object") {
+    visitar(nodo);
+    for (const k of Object.keys(nodo)) recorrerJson(nodo[k], visitar);
+  }
+}
+
+const numero = (v) => {
+  if (v == null) return null;
+  const n = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.,-]/g, "").replace(/,(?=\d{3}\b)/g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+// Precio de un producto, del formato estándar que publican la mayoría de tiendas (schema.org en JSON-LD
+// o en meta etiquetas). Devuelve { precio, moneda, disponible, nombre, imagen, precioLista } o null.
+export function extraerPrecio(html) {
+  let r = null;
+  const bloques = String(html).match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
+  for (const b of bloques) {
+    let j;
+    try { j = JSON.parse(b.replace(/^<script[^>]*>/i, "").replace(/<\/script>$/i, "").trim()); } catch { continue; }
+    recorrerJson(j, (o) => {
+      if (r) return;
+      const tipos = [].concat(o["@type"] || []);
+      if (!tipos.some((t) => /Product|Book/i.test(t)) || !o.offers) return;
+      const ofertas = [].concat(o.offers);
+      for (const of of ofertas) {
+        const precio = numero(of.price ?? of.lowPrice);
+        if (!precio) continue;
+        const disp = of.availability ? !/OutOfStock|SoldOut|Discontinued/i.test(of.availability) : null;
+        r = { precio, moneda: of.priceCurrency || "", disponible: disp, nombre: o.name || "", imagen: [].concat(o.image || [])[0] || "" };
+        if (typeof r.imagen === "object") r.imagen = r.imagen.url || "";
+        break;
+      }
+    });
+    if (r) break;
+  }
+  if (!r) {
+    const meta = (re) => { const m = re.exec(html); return m ? decodificarEntidades(m[1]) : null; };
+    const precio = numero(meta(/<meta[^>]+(?:itemprop=["']price["']|property=["'](?:product|og):price:amount["'])[^>]+content=["']([^"']+)/i)
+      ?? meta(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:itemprop=["']price["']|property=["'](?:product|og):price:amount["'])/i));
+    if (!precio) return null;
+    r = {
+      precio,
+      moneda: meta(/<meta[^>]+(?:itemprop=["']priceCurrency["']|property=["'](?:product|og):price:currency["'])[^>]+content=["']([^"']+)/i) || "",
+      disponible: null,
+      nombre: meta(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) || "",
+      imagen: meta(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i) || "",
+    };
+  }
+  // Buscalibre: el precio "antes" (tachado).
+  const tachado = /precio_tachado_moneda_raw(?:&quot;|")\s*:\s*(?:&quot;|")([\d.]+)/.exec(html);
+  r.precioLista = tachado ? numero(tachado[1]) : null;
+  if (r.precioLista && r.precioLista <= r.precio) r.precioLista = null;
+  return r;
+}
+
+export function formatoPrecio(p, moneda = "") {
+  if (p == null) return "—";
+  const cop = !moneda || /COP/i.test(moneda);
+  const n = cop ? Math.round(p).toLocaleString("es-CO") : p.toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return cop ? `$ ${n}` : `${n} ${moneda}`;
+}
+
+const pct = (a, b) => Math.round(((b - a) / a) * 100);
+
+// ¿Le toca a esta vigía de precio en esta ronda? Sin guardar nada: cada libro tiene su turno fijo
+// dentro de un ciclo de ~4 h (y el turno anterior, por si GitHub se saltó una ronda).
+export function tocaPrecio(id, ahora) {
+  const ronda = Math.floor(ahora / (5 * 60 * 1000));
+  const turno = parseInt(huella(String(id)), 36) % CICLO_PRECIOS;
+  return turno === ronda % CICLO_PRECIOS || turno === (ronda - 1) % CICLO_PRECIOS;
+}
+
+// Igual que evaluar(), para vigías de precio. Solo cambia el estado (y se escribe en GitHub) cuando
+// cambia el precio, la disponibilidad o hay un error nuevo.
+export function evaluarPrecio(v, pagina, previo, { ahora = Date.now() } = {}) {
+  const config = configDe({ ...v, texto: "" });
+  const base = previo && previo.config === config ? previo : null;
+  const e = { ...(base || {}), config, eventos: [...(base?.eventos || [])], historial: [...(base?.historial || [])] };
+  delete e.col; delete e.id; delete e.updatedAt; delete e.dev; delete e.deleted;
+  const evento = (tipo, texto) => {
+    e.eventos.unshift({ t: ahora, tipo, texto });
+    e.eventos = e.eventos.slice(0, 20);
+  };
+  const nombre = nombreDe({ ...v, nombre: v.nombre || e.nombreProducto });
+  let aviso = null;
+
+  const fallo = pagina.error || (!pagina.ok ? `La página respondió con un error (${pagina.status}).` : null);
+  const datos = fallo ? null : extraerPrecio(pagina.html);
+  const problema = fallo || (!datos ? "No encontré el precio en la página." : null);
+  if (problema) {
+    if (!e.error) { e.errorDesde = ahora; evento("error", problema); }
+    e.error = problema;
+    return { estado: e, aviso: null };
+  }
+  if (e.error) evento("recupera", "Volví a poder leer el precio.");
+  e.error = null;
+  e.errorDesde = null;
+
+  const { precio, moneda, disponible } = datos;
+  const fp = (p) => formatoPrecio(p, moneda);
+  e.moneda = moneda;
+  e.nombreProducto = datos.nombre || e.nombreProducto || "";
+  if (datos.imagen) e.imagen = datos.imagen;
+  e.precioLista = datos.precioLista;
+
+  if (!e.desde) {
+    e.desde = ahora;
+    e.inicial = precio;
+    e.minimo = precio;
+    e.minimoEn = ahora;
+    e.maximo = precio;
+    e.historial = [[ahora, precio]];
+    evento("inicio", `Empecé a seguir el precio: ${fp(precio)}.`);
+  } else if (precio !== e.precio) {
+    const antes = e.precio;
+    const cambio = pct(antes, precio);
+    const nuevoMinimo = precio < e.minimo;
+    if (precio < antes) {
+      evento("cumple", `Bajó de ${fp(antes)} a ${fp(precio)} (${cambio} %)${nuevoMinimo ? " · el más bajo desde que lo sigo" : ""}.`);
+      const objetivo = numero(v.objetivo);
+      const llegoObjetivo = objetivo && precio <= objetivo && antes > objetivo;
+      if ((antes - precio) / antes >= UMBRAL_BAJA || nuevoMinimo || llegoObjetivo) {
+        aviso = {
+          titulo: `Bajó: ${nombre}`,
+          mensaje: `${fp(antes)} → ${fp(precio)} (${cambio} %)${llegoObjetivo ? " · ¡llegó a tu precio objetivo!" : nuevoMinimo ? " · el más bajo desde que lo sigo" : ""}`,
+          prioridad: llegoObjetivo || v.urgente ? 5 : 4,
+          etiquetas: ["chart_with_downwards_trend"],
+          linea: `${nombre}: ${fp(precio)} (${cambio} %)`,
+        };
+      }
+    } else {
+      evento("sube", `Subió de ${fp(antes)} a ${fp(precio)} (+${cambio} %).`);
+    }
+    if (nuevoMinimo) { e.minimo = precio; e.minimoEn = ahora; }
+    if (precio > e.maximo) e.maximo = precio;
+    e.historial.push([ahora, precio]);
+    e.historial = e.historial.slice(-MAX_HISTORIAL);
+  }
+  if (e.desde !== ahora && disponible !== null && e.disponible !== undefined && e.disponible !== null && disponible !== e.disponible) {
+    if (disponible) {
+      evento("cumple", "Volvió a estar disponible.");
+      aviso ??= { titulo: `Disponible: ${nombre}`, mensaje: `Volvió a estar disponible a ${fp(precio)}.`, prioridad: 4, etiquetas: ["package"], linea: `${nombre}: disponible otra vez` };
+    } else {
+      evento("vuelve", "Se agotó.");
+    }
+  }
+  e.precio = precio;
+  e.disponible = disponible;
+  return { estado: e, aviso };
 }

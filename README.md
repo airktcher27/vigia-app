@@ -1,6 +1,6 @@
 # Vigía
 
-Vigila páginas por ti y te avisa al celular cuando **desaparece** un texto (p. ej. «agenda cerrada»), cuando **aparece** uno (p. ej. «inscripciones abiertas») o cuando **cambia** la página.
+Vigila páginas por ti y te avisa al celular cuando **desaparece** un texto (p. ej. «agenda cerrada»), cuando **aparece** uno (p. ej. «inscripciones abiertas»), cuando **cambia** la página o cuando **baja un precio** (p. ej. los libros de tu carro de Buscalibre).
 
 App: https://airktcher27.github.io/vigia-app/
 
@@ -34,6 +34,19 @@ Para no dar falsas alarmas:
 - **No importan mayúsculas ni tildes.**
 - **Enlace ya lleno**: `…/vigia-app/#vigilar?url=…&texto=…&regla=desaparece&donde=codigo&nombre=…&urgente=1` abre el formulario ya lleno.
 
+## Precios
+
+- **Seguir un precio**: pega el enlace de un producto. Funciona con las tiendas que publican el precio en el formato estándar de schema.org (Buscalibre y la mayoría de tiendas).
+- **Importar de Buscalibre**: en Precios → «Importar de Buscalibre», arrastra el botón «Vigía · importar» a la barra de favoritos. Luego, con tu carro abierto, tócalo: trae los libros del carro y de «Guardado para más tarde». Vuelve a tocarlo cuando cambie tu carro.
+- **Cada cuánto se revisa**: cada producto, más o menos cada 4 horas. «Revisar ahora» en la pestaña Precios los revisa todos.
+- **Cuándo avisa**:
+  - Si un precio baja al menos 5 %.
+  - Si llega a su precio más bajo desde que lo sigues.
+  - Si un producto agotado vuelve a estar disponible.
+  - Si llega a tu precio objetivo, con prioridad máxima.
+  - Si bajan varios a la vez, todo va en un solo aviso.
+- **Qué guarda**: solo cuando el precio cambia. Así no se llena de versiones el repo de datos.
+
 ## Límites de esta versión
 
 - Las páginas que cargan su contenido con JavaScript o que piden iniciar sesión todavía no se pueden leer.
@@ -45,6 +58,10 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.2.0**: seguimiento de precios.
+  - Pestaña Precios, con gráfica, mínimo y máximo, y precio objetivo.
+  - Importa el carro y los guardados de Buscalibre con un botón de favoritos.
+  - Las bajadas de una misma ronda llegan en un solo aviso.
 - **0.1.0**: primera versión.
   - Reglas: desaparece, aparece y cambia, buscando en el texto o en todo el código.
   - Revisor en GitHub Actions cada 5 minutos, con confirmación antes de avisar.
