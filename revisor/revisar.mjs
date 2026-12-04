@@ -137,7 +137,7 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
     const previo = sinMeta(estados.get(v.id));
     let r;
     if (v.regla === "precio") {
-      // Los precios no cambian a cada rato: cada uno se revisa en su turno (~cada 4 h), salvo
+      // Los precios no cambian a cada rato: cada uno se revisa en su turno (~cada 2 h), salvo
       // los nuevos, los que tienen un aviso pendiente y cuando pides "Revisar ahora".
       // Las tiendas que bloquean a GitHub las revisa la Estación en el PC.
       if (esSoloPC(v, previo)) continue;

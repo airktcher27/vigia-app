@@ -317,7 +317,7 @@ export function evaluar(v, pagina, previo, { ahora = Date.now(), confirmacion = 
 // Precios
 // =====================================================================
 export const UMBRAL_BAJA = 0.05; // avisa si baja al menos 5 %
-export const CICLO_PRECIOS = 48; // un libro se revisa cada 48 rondas de 5 min (~4 h)
+export const CICLO_PRECIOS = 24; // un libro se revisa cada 24 rondas de 5 min (~2 h)
 const MAX_HISTORIAL = 80;
 
 function recorrerJson(nodo, visitar) {
@@ -388,7 +388,7 @@ export function formatoPrecio(p, moneda = "") {
 const pct = (a, b) => Math.round(((b - a) / a) * 100);
 
 // ¿Le toca a esta vigía de precio en esta ronda? Sin guardar nada: cada libro tiene su turno fijo
-// dentro de un ciclo de ~4 h (y el turno anterior, por si GitHub se saltó una ronda).
+// dentro de un ciclo de ~2 h (y el turno anterior, por si GitHub se saltó una ronda).
 export function tocaPrecio(id, ahora) {
   const ronda = Math.floor(ahora / (5 * 60 * 1000));
   const turno = parseInt(huella(String(id)), 36) % CICLO_PRECIOS;
