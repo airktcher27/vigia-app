@@ -10,9 +10,9 @@ import { createGithub } from "../js/comun/github.js";
 import { runSync, CAP_GZ } from "../js/comun/sync.js";
 import { estable } from "../js/comun/documento.js";
 import { pathToFileURL } from "node:url";
-import { evaluar, evaluarPrecio, tocaPrecio, nombreDe } from "../js/motor.js";
+import { evaluar, evaluarPrecio, tocaPrecio, esSoloPC, nombreDe } from "../js/motor.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 const AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Vigia/0.1";
 const MAX_BYTES = 6 * 1024 * 1024;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -139,6 +139,8 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
     if (v.regla === "precio") {
       // Los precios no cambian a cada rato: cada uno se revisa en su turno (~cada 4 h), salvo
       // los nuevos, los que tienen un aviso pendiente y cuando pides "Revisar ahora".
+      // Las tiendas que bloquean a GitHub las revisa la Estación en el PC.
+      if (esSoloPC(v, previo)) continue;
       const toca = todosLosPrecios || !previo || previo.avisoPendiente || tocaPrecio(v.id, ahora());
       if (!toca) continue;
       if (revisadas) await espera(pausaPrecios);

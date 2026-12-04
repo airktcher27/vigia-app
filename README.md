@@ -37,7 +37,8 @@ Para no dar falsas alarmas:
 ## Precios
 
 - **Seguir un precio**: pega el enlace de un producto. Funciona con las tiendas que publican el precio en el formato estándar de schema.org (Buscalibre y la mayoría de tiendas).
-- **Importar de Buscalibre**: en Precios → «Importar de Buscalibre», arrastra el botón «Vigía · importar» a la barra de favoritos. Luego, con tu carro abierto, tócalo: trae los libros del carro y de «Guardado para más tarde». Vuelve a tocarlo cuando cambie tu carro.
+- **Importar de Buscalibre**: en Precios → «Importar de Buscalibre», arrastra el botón «Vigía · importar» a la barra de favoritos. Luego, con tu carro abierto, tócalo: trae los libros del carro y de «Guardado para más tarde», con sus precios y portadas. Cada vez que lo tocas también guarda los precios de ese momento.
+- **Tiendas que bloquean a GitHub** (Buscalibre responde 403 a sus servidores): sus precios los revisa la **Estación** en tu PC (Ajustes → Vigía · precios), cada ~4 horas mientras esté abierta, y te avisa por ntfy igual. Si otra tienda responde 403 al revisor, pasa sola a la Estación.
 - **Cada cuánto se revisa**: cada producto, más o menos cada 4 horas. «Revisar ahora» en la pestaña Precios los revisa todos.
 - **Cuándo avisa**:
   - Si un precio baja al menos 5 %.
@@ -58,6 +59,9 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.3.0**:
+  - Buscalibre pasa a la Estación del PC, porque bloquea a GitHub.
+  - El favorito trae también los precios y las portadas del carro.
 - **0.2.0**: seguimiento de precios.
   - Pestaña Precios, con gráfica, mínimo y máximo, y precio objetivo.
   - Importa el carro y los guardados de Buscalibre con un botón de favoritos.

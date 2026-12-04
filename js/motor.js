@@ -395,9 +395,41 @@ export function tocaPrecio(id, ahora) {
   return turno === ronda % CICLO_PRECIOS || turno === (ronda - 1) % CICLO_PRECIOS;
 }
 
+// Tiendas que no dejan entrar a los servidores de GitHub (responden 403): sus precios los revisa la
+// Estación en el PC. Si otra tienda responde 403 al revisor, se marca sola con `soloPC`.
+export const HOSTS_SOLO_PC = ["buscalibre."];
+export const esSoloPC = (v, e) => !!e?.soloPC || HOSTS_SOLO_PC.some((h) => { try { return new URL(v.url).hostname.includes(h); } catch { return false; } });
+
 // Igual que evaluar(), para vigías de precio. Solo cambia el estado (y se escribe en GitHub) cuando
 // cambia el precio, la disponibilidad o hay un error nuevo.
 export function evaluarPrecio(v, pagina, previo, { ahora = Date.now() } = {}) {
+  const config = configDe({ ...v, texto: "" });
+  const base = previo && previo.config === config ? previo : null;
+  const fallo = pagina.error || (!pagina.ok ? `La página respondió con un error (${pagina.status}).` : null);
+  const datos = fallo ? null : extraerPrecio(pagina.html);
+  const problema = fallo || (!datos ? "No encontré el precio en la página." : null);
+  if (problema) {
+    const e = { ...(base || {}), config, eventos: [...(base?.eventos || [])] };
+    delete e.col; delete e.id; delete e.updatedAt; delete e.dev; delete e.deleted;
+    if (pagina.status === 403) {
+      e.soloPC = true;
+      e.error = null;
+      return { estado: e, aviso: null };
+    }
+    if (!e.error) {
+      e.errorDesde = ahora;
+      e.eventos.unshift({ t: ahora, tipo: "error", texto: problema });
+      e.eventos = e.eventos.slice(0, 20);
+    }
+    e.error = problema;
+    return { estado: e, aviso: null };
+  }
+  return aplicarPrecio(v, datos, previo, { ahora });
+}
+
+// Registra un precio leído (de la página del producto, del carro de Buscalibre o de la Estación).
+// datos: { precio, moneda, disponible (true/false/null), nombre, imagen, precioLista }.
+export function aplicarPrecio(v, datos, previo, { ahora = Date.now() } = {}) {
   const config = configDe({ ...v, texto: "" });
   const base = previo && previo.config === config ? previo : null;
   const e = { ...(base || {}), config, eventos: [...(base?.eventos || [])], historial: [...(base?.historial || [])] };
@@ -408,25 +440,26 @@ export function evaluarPrecio(v, pagina, previo, { ahora = Date.now() } = {}) {
   };
   const nombre = nombreDe({ ...v, nombre: v.nombre || e.nombreProducto });
   let aviso = null;
-
-  const fallo = pagina.error || (!pagina.ok ? `La página respondió con un error (${pagina.status}).` : null);
-  const datos = fallo ? null : extraerPrecio(pagina.html);
-  const problema = fallo || (!datos ? "No encontré el precio en la página." : null);
-  if (problema) {
-    if (!e.error) { e.errorDesde = ahora; evento("error", problema); }
-    e.error = problema;
-    return { estado: e, aviso: null };
-  }
   if (e.error) evento("recupera", "Volví a poder leer el precio.");
   e.error = null;
   e.errorDesde = null;
 
-  const { precio, moneda, disponible } = datos;
+  const { precio, moneda = "COP", disponible = null } = datos;
+  // Agotado y sin precio a la vista (pasa en el carro de Buscalibre): solo se anota que se agotó.
+  if (precio == null) {
+    if (disponible === false && e.disponible !== false) {
+      if (e.desde) evento("vuelve", "Se agotó.");
+      e.disponible = false;
+    }
+    if (datos.nombre) e.nombreProducto = datos.nombre;
+    if (datos.imagen) e.imagen = datos.imagen;
+    return { estado: e, aviso: null };
+  }
   const fp = (p) => formatoPrecio(p, moneda);
   e.moneda = moneda;
   e.nombreProducto = datos.nombre || e.nombreProducto || "";
   if (datos.imagen) e.imagen = datos.imagen;
-  e.precioLista = datos.precioLista;
+  e.precioLista = datos.precioLista ?? null;
 
   if (!e.desde) {
     e.desde = ahora;
