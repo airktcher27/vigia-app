@@ -1,0 +1,19 @@
+name: Diagnóstico temporal
+on: push
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          node --input-type=module -e '
+          import { traer } from "./revisor/revisar.mjs";
+          import { extraerPrecio } from "./js/motor.js";
+          for (const u of ["https://www.buscalibre.com.co/libro-realidad-y-juego/9788425453977/p/66508254", "https://www.buscalibre.com.co/pb/69337944"]) {
+            const p = await traer(u);
+            console.log("estado", p.status, p.error || "", "largo", p.html?.length, "precio", JSON.stringify(p.html ? extraerPrecio(p.html) : null));
+            if (p.html) console.log(p.html.slice(0, 600).replace(/\s+/g, " "));
+          }'
+          curl -sI https://www.buscalibre.com.co/libro-seda/9788433960771/p/52787504 | head -15
