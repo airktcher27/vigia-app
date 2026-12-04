@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="es" data-estilo="sereno" data-modo="oscuro" data-tema="oscuro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vigía</title>
+  <meta name="theme-color" content="#1a1d18">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="img/icono.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/icono-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" id="fuentes-estilo" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700&display=swap">
+  <script>
+    // Aplica estilo y modo antes de pintar para que no parpadee. "negro" es el oscuro con fondo negro puro (OLED).
+    try {
+      const FUENTES = {
+        sereno: "family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700",
+        daylight: "family=Outfit:wght@300;400;500;600",
+        panel: "family=Space+Grotesk:wght@400;500;600;700&family=DotGothic16",
+        gatitos: "family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800",
+        tinta: "family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;600;700;800",
+      };
+      const a = JSON.parse(localStorage.getItem("vigia:apariencia") || "{}");
+      const raiz = document.documentElement;
+      const pedido = a.estilo || localStorage.getItem("apps:estilo");
+      const estilo = FUENTES[pedido] ? pedido : "sereno";
+      const modo = a.tema === "claro" || a.tema === "oscuro" || a.tema === "negro" ? a.tema
+        : (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro");
+      raiz.dataset.estilo = estilo;
+      raiz.dataset.modo = modo;
+      raiz.dataset.tema = modo === "claro" ? "claro" : "oscuro";
+      document.getElementById("fuentes-estilo").href = "https://fonts.googleapis.com/css2?" + FUENTES[estilo] + "&display=swap";
+      if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="css/temas.css?v=0.1.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.1.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.1.0">
+</head>
+<body>
+  <header class="barra">
+    <div class="marca">
+      <span class="marca-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span>
+      <span class="marca-texto">Vigía</span>
+    </div>
+    <div class="espaciador"></div>
+    <button id="boton-sync" class="boton fantasma estado-sync" data-estado="sin-configurar" title="Sincronización">
+      <span class="punto"></span><span class="texto">Sin conectar</span>
+    </button>
+    <button id="boton-ajustes" class="boton boton-icono" title="Ajustes" aria-label="Ajustes">⚙︎</button>
+  </header>
+
+  <main>
+    <div id="avisos"></div>
+
+    <section id="revisor" class="revisor" aria-live="polite"></section>
+
+    <div class="cabeza-lista">
+      <h1>Lo que vigilo</h1>
+      <button type="button" class="boton primario" id="boton-nueva">+ Vigilar una página</button>
+    </div>
+    <div id="lista" class="lista-vigias"></div>
+  </main>
+
+  <!-- Vigía: crear / editar -->
+  <dialog id="dialogo-vigia">
+    <form method="dialog" id="form-vigia">
+      <div class="dialogo-cuerpo">
+        <h2 id="titulo-vigia">Vigilar una página</h2>
+        <label class="campo"><span>Enlace de la página</span>
+          <input type="text" name="url" required placeholder="https://…" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
+        <label class="campo"><span>Nombre <span class="sutil">(opcional)</span></span>
+          <input type="text" name="nombre" maxlength="60" placeholder="p. ej. Terapia psicológica" autocomplete="off"></label>
+        <div class="campo"><span>Avisarme cuando…</span>
+          <div class="opciones-regla" id="opciones-regla" role="radiogroup">
+            <label><input type="radio" name="regla" value="desaparece" checked><span>desaparezca un texto</span></label>
+            <label><input type="radio" name="regla" value="aparece"><span>aparezca un texto</span></label>
+            <label><input type="radio" name="regla" value="cambia"><span>cambie la página</span></label>
+          </div>
+        </div>
+        <div id="campos-texto">
+          <label class="campo"><span id="etiqueta-texto">Texto que debe desaparecer</span>
+            <input type="text" name="texto" maxlength="200" autocomplete="off" spellcheck="false" placeholder="p. ej. Agenda cerrada">
+            <div class="ayuda">No importan mayúsculas ni tildes. Para varias opciones, sepáralas con <b>|</b> (basta con una).</div></label>
+          <div class="campo"><span>Dónde buscarlo</span>
+            <div class="segmentado ancho" id="opciones-donde">
+              <button type="button" data-donde="visible">En lo que se lee</button>
+              <button type="button" data-donde="codigo">En todo el código</button>
+            </div>
+            <div class="ayuda" id="ayuda-donde"></div>
+          </div>
+        </div>
+        <p class="ayuda oculto" id="ayuda-cambia">Te aviso cada vez que cambie el texto de la página, con las líneas nuevas. Sirve para páginas sencillas; en las que tienen fechas o contadores que cambian solos, mejor vigila un texto.</p>
+        <label class="casilla"><input type="checkbox" name="urgente"> Aviso urgente <span class="sutil">(prioridad máxima en ntfy)</span></label>
+        <p class="resumen-regla" id="resumen-regla"></p>
+        <p class="error-form" id="error-vigia"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton primario" value="ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Detalle de una vigía -->
+  <dialog id="dialogo-detalle" class="dialogo-ancho">
+    <div class="dialogo-cuerpo" id="detalle"></div>
+    <div class="dialogo-pie">
+      <button type="button" class="boton peligro izquierda" id="boton-borrar">Borrar</button>
+      <button type="button" class="boton" id="boton-pausar">Pausar</button>
+      <button type="button" class="boton" id="boton-editar">Editar</button>
+      <button type="button" class="boton primario" data-cerrar>Listo</button>
+    </div>
+  </dialog>
+
+  <!-- Ajustes -->
+  <dialog id="dialogo-ajustes" class="dialogo-ancho">
+    <div class="dialogo-cuerpo">
+      <h2>Ajustes</h2>
+      <div class="ajustes-seccion">
+        <h3>Estilo</h3>
+        <div class="estilos-opciones" id="opciones-estilo"></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Modo <span class="sutil">(en este dispositivo)</span></h3>
+        <div class="segmentado" id="opciones-tema">
+          <button type="button" data-tema="auto">Automático</button>
+          <button type="button" data-tema="claro">Claro</button>
+          <button type="button" data-tema="oscuro">Oscuro</button>
+          <button type="button" data-tema="negro">Negro</button>
+        </div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Avisos al celular (ntfy)</h3>
+        <form id="form-ntfy" class="form-ntfy">
+          <div class="fila-campos">
+            <label class="campo"><span>Servidor</span><input type="url" name="servidor" placeholder="https://ntfy.sh" autocapitalize="off" spellcheck="false"></label>
+            <label class="campo"><span>Tema</span>
+              <span class="con-boton"><input type="text" name="tema" autocapitalize="off" spellcheck="false" autocomplete="off"><button type="button" class="boton" id="boton-copiar-tema" title="Copiar">Copiar</button></span></label>
+          </div>
+          <label class="campo"><span>Token de acceso <span class="sutil">(solo si tu servidor lo pide)</span></span><input type="password" name="token" autocomplete="off" spellcheck="false" placeholder="tk_…"></label>
+          <ol class="pasos">
+            <li>Instala <b>ntfy</b> en el celular (Play Store o F-Droid).</li>
+            <li>Toca <b>+</b> y suscríbete al <b>tema</b> de arriba (si usas otro servidor, cámbialo también allí).</li>
+            <li>Toca <b>Enviar aviso de prueba</b>.</li>
+          </ol>
+          <p class="ayuda">El tema funciona como una contraseña: quien lo conozca podría leer tus avisos. Los avisos urgentes usan la prioridad máxima; en los ajustes de notificaciones de ntfy puedes dejar que esa prioridad suene aunque el celular esté en No molestar.</p>
+          <div class="botones-fila">
+            <button type="button" class="boton" id="boton-generar-tema">Generar un tema nuevo</button>
+            <button type="button" class="boton" id="boton-probar-aviso">Enviar aviso de prueba</button>
+          </div>
+          <p class="info-sync" id="info-ntfy"></p>
+        </form>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Revisor automático</h3>
+        <div id="ajustes-revisor"></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Sincronización</h3>
+        <p class="info-sync" id="info-sync"></p>
+        <div class="botones-fila" id="botones-sync"></div>
+      </div>
+      <p class="ayuda" style="color:var(--texto-3);font-size:12px;margin:0">Vigía · versión <span id="version"></span></p>
+    </div>
+    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
+  </dialog>
+
+  <!-- Conectar con GitHub -->
+  <dialog id="dialogo-conectar">
+    <form method="dialog" id="form-conectar">
+      <div class="dialogo-cuerpo">
+        <h2>Conectar con GitHub</h2>
+        <div class="fila-campos">
+          <label class="campo"><span>Tu usuario de GitHub</span><input type="text" name="usuario" required autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+          <label class="campo"><span>Repo de datos (privado)</span><input type="text" name="repo" required value="vigia-datos" autocapitalize="off" spellcheck="false"></label>
+        </div>
+        <label class="campo"><span>Token (fine-grained)</span><input type="password" name="token" required autocomplete="off" spellcheck="false">
+          <div class="ayuda">Con acceso a <b>vigia-datos</b> y <b>vigia-app</b>, y los permisos <b>Contents: Read and write</b> y <b>Actions: Read and write</b> (este último es para el botón «Revisar ahora»).</div></label>
+        <p class="ayuda" style="font-size:12.5px;color:var(--texto-3)">Después te pido la contraseña de cifrado.</p>
+        <p class="error-form" id="error-conectar"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton primario" value="ok" id="boton-conectar-ok">Conectar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Contraseña de cifrado -->
+  <dialog id="dialogo-desbloquear">
+    <form method="dialog" id="form-desbloquear">
+      <div class="dialogo-cuerpo">
+        <h2 id="titulo-contrasena">Escribe tu contraseña de cifrado</h2>
+        <p class="info-sync" id="texto-contrasena"></p>
+        <label class="campo"><span>Contraseña</span><input type="password" name="contrasena" required autocomplete="current-password"></label>
+        <label class="campo oculto" id="repetir-contrasena"><span>Repítela</span><input type="password" name="repetir" autocomplete="new-password"></label>
+        <p class="ayuda" style="font-size:12.5px;color:var(--texto-3)">Queda guardada de forma protegida en este dispositivo: no se vuelve a pedir.</p>
+        <p class="error-form" id="error-desbloquear"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Ahora no</button>
+        <button type="submit" class="boton primario" value="ok">Continuar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js?v=0.1.0"></script>
+</body>
+</html>

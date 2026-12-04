@@ -1,0 +1,52 @@
+# Vigía
+
+Vigila páginas por ti y te avisa al celular cuando **desaparece** un texto (p. ej. «agenda cerrada»), cuando **aparece** uno (p. ej. «inscripciones abiertas») o cuando **cambia** la página.
+
+App: https://airktcher27.github.io/vigia-app/
+
+## Cómo funciona
+
+- **La app** (esta página) es donde agregas lo que quieres vigilar y ves el historial. Tiene los 5 estilos de tus apps (Sereno, Daylight, Panel, Gatitos y Tinta) en claro, oscuro y Negro.
+- **El revisor** (`revisor/revisar.mjs`) lo corre GitHub Actions cada 5 minutos, gratis porque este repo es público. Descarga cada página, la compara con lo que había antes y, si pasó lo que esperas, te avisa por **ntfy**. GitHub a veces retrasa unos minutos las ejecuciones programadas.
+- **Tus datos** van cifrados (AES-GCM, con la misma sincronización de tus otras apps) en el repo privado `vigia-datos`. La app y el revisor leen y escriben ahí.
+
+Para no dar falsas alarmas:
+- Antes de avisar que algo desapareció, vuelve a descargar la página unos segundos después para confirmarlo.
+- Si la página responde con error o carga a medias (mucho más corta que de costumbre), no lo cuenta como un cambio.
+- Si la página lleva media hora sin poder revisarse, te avisa de eso.
+
+## Ponerlo a andar (una sola vez)
+
+1. **Token**: crea en GitHub un token *fine-grained* con acceso a `vigia-datos` y `vigia-app`, y los permisos:
+   - **Contents: Read and write**
+   - **Actions: Read and write** (para el botón «Revisar ahora»)
+2. **App**: abre la app, toca **Conectar**, pega el token y crea tu contraseña de cifrado. Usa una contraseña solo para Vigía.
+3. **Secretos del revisor**: en `vigia-app` → Settings → Secrets and variables → Actions, crea:
+   - `VIGIA_TOKEN`: el mismo token.
+   - `VIGIA_CLAVE`: la contraseña de cifrado de Vigía.
+4. **Avisos**: en la app, ve a Ajustes → Avisos al celular → **Generar mi tema**. Instala ntfy en el celular, suscríbete a ese tema y toca **Enviar aviso de prueba**.
+5. Toca **Revisar ahora** para comprobar que el revisor funciona.
+
+## Consejos
+
+- **Lo que ves está dentro de una imagen** (como «Agenda cerrada» en el SAP de Humanas): elige **«En todo el código»** y busca el nombre del archivo de la imagen, por ejemplo `Terapia_cerrada`.
+- **Varias opciones**: sepáralas con `|`. Por ejemplo, `convocatoria abierta | inscripciones abiertas` avisa si aparece cualquiera.
+- **No importan mayúsculas ni tildes.**
+- **Enlace ya lleno**: `…/vigia-app/#vigilar?url=…&texto=…&regla=desaparece&donde=codigo&nombre=…&urgente=1` abre el formulario ya lleno.
+
+## Límites de esta versión
+
+- Las páginas que cargan su contenido con JavaScript o que piden iniciar sesión todavía no se pueden leer.
+- Algunas tiendas grandes (como Amazon) suelen bloquear las revisiones que vienen de servidores.
+
+## Privacidad
+
+El registro de cada ejecución de Actions es público, así que el revisor solo escribe cuántas páginas revisó: nunca los enlaces ni lo que encontró. Los secretos solo los usa el revisor.
+
+## Versiones
+
+- **0.1.0**: primera versión.
+  - Reglas: desaparece, aparece y cambia, buscando en el texto o en todo el código.
+  - Revisor en GitHub Actions cada 5 minutos, con confirmación antes de avisar.
+  - Avisos por ntfy, con prioridad máxima para los urgentes.
+  - Historial y botón «Revisar ahora».

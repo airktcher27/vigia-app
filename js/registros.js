@@ -1,0 +1,35 @@
+// Cómo se parten los datos de Vigía en registros para sincronizar (módulo común).
+//   ajustes/general   estilo y avisos (ntfy)                  → los escribe la app
+//   vigias/<id>       cada página que vigilas                  → los escribe la app
+//   estado/<id>       lo que encontró el revisor en cada una   → los escribe el revisor
+//   revisor/ultimo    el último "Revisar ahora" atendido       → lo escribe el revisor
+// Al estar separados, la app y el revisor nunca se pisan.
+
+export function aRegistros(d) {
+  return [
+    { col: "ajustes", id: "general", ...d.ajustes },
+    ...d.vigias.map((v, i) => ({ col: "vigias", ...v, orden: i })),
+    ...Object.entries(d.estados || {}).map(([id, e]) => ({ col: "estado", id, ...e })),
+    ...(d.revisor ? [{ col: "revisor", id: "ultimo", ...d.revisor }] : []),
+  ];
+}
+
+const sin = (r) => {
+  const { col, id, updatedAt, dev, deleted, ...resto } = r;
+  return resto;
+};
+
+export function desdeRegistros(regs) {
+  const aj = regs.find((r) => r.col === "ajustes" && r.id === "general");
+  const vigias = regs
+    .filter((r) => r.col === "vigias")
+    .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
+    .map((r) => {
+      const { col, updatedAt, dev, deleted, orden, ...v } = r;
+      return v;
+    });
+  const estados = {};
+  for (const r of regs.filter((x) => x.col === "estado")) estados[r.id] = sin(r);
+  const rev = regs.find((r) => r.col === "revisor" && r.id === "ultimo");
+  return { ajustes: aj ? sin(aj) : {}, vigias, estados, revisor: rev ? sin(rev) : null };
+}
