@@ -38,7 +38,7 @@ Para no dar falsas alarmas:
 
 - **Seguir un precio**: pega el enlace de un producto. Funciona con las tiendas que publican el precio en el formato estándar de schema.org (Buscalibre y la mayoría de tiendas).
 - **Importar de Buscalibre**: en Precios → «Importar de Buscalibre», arrastra el botón «Vigía · importar» a la barra de favoritos. Luego, con tu carro abierto, tócalo: trae los libros del carro y de «Guardado para más tarde», con sus precios y portadas. Cada vez que lo tocas también guarda los precios de ese momento.
-- **Tiendas que bloquean a GitHub** (Buscalibre responde 403 a sus servidores): sus precios los revisa la **Estación** en tu PC (Ajustes → Vigía · precios), cada ~2 horas mientras esté abierta, y te avisa por ntfy igual. Si otra tienda responde 403 al revisor, pasa sola a la Estación.
+- **Tiendas que bloquean a GitHub** (Buscalibre responde 403 a sus servidores): sus precios los revisa la **Estación** en tu PC (Ajustes → Vigía · precios): todos al encender el PC, luego cada ~2 horas mientras esté abierta, y cuando pulses **«Escanear precios»** (en Inicio de la Estación o en el menú de su icono junto al reloj). Te avisa por ntfy igual. Si otra tienda responde 403 al revisor, pasa sola a la Estación.
 - **Cada cuánto se revisa**: cada producto, más o menos cada 2 horas. «Revisar ahora» en la pestaña Precios los revisa todos.
 - **Cuándo avisa**:
   - Si un precio baja al menos 5 %.
