@@ -15,7 +15,7 @@ import { evaluarIndicadores } from "../js/indicadores.js";
 import { readFile } from "node:fs/promises";
 import { revisarMisApps } from "../js/misapps.js";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.5.1";
 const AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Vigia/0.1";
 const MAX_BYTES = 6 * 1024 * 1024;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));

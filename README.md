@@ -55,6 +55,7 @@ La pestaña **Mis apps** muestra si tus apps de GitHub Pages están en línea. E
 - **Páginas**: cada 5 minutos abre cada app. Si no responde dos rondas seguidas (unos 10 minutos), te avisa «Se cayó …», y «Volvió …» cuando responde de nuevo.
 - **GitHub Actions**: cada 30 minutos mira las Actions de cada repo. Te avisa si una falla, o si una programada (como la del Periódico) deja de correr a su hora.
   - **A su hora** se lee del horario (`cron`) de cada workflow, no de las corridas anteriores. Como GitHub a veces retrasa los horarios varias horas, da un margen de un cuarto del intervalo, entre 3 y 12 horas: un workflow diario avisa 6 h después de su hora y uno semanal, 12 h después.
+  - Un horario recién puesto o cambiado no cuenta como atrasado hasta su primera hora después del cambio.
   - Si GitHub apagó el horario porque el repo lleva 60 días sin cambios, te lo dice aparte.
   - Si no puede leer el archivo del workflow, solo avisa con mucho margen (8 días si hay una sola corrida).
 - **Cuáles**: Inicio, Finanzas, Semestre, Gym, Biblioteca, Notas, Vigía, Viaje, Paideia y Periódico. La lista se cambia en Ajustes → Mis apps.
@@ -86,6 +87,9 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.5.1**: otro arreglo de los avisos de atraso de Mis apps.
+  - Ya no avisa por error cuando a un workflow se le acaba de poner horario (como «Publicar web» de Paideia, que lo recibió el 12 de diciembre): espera a su primera hora.
+  - Si GitHub no responde sobre las corridas por horario, no adivina un atraso.
 - **0.5.0**: Indicadores.
   - Historial del dólar, euro, real, gasolina, GNV y una canasta de 10 productos, con gráficas y conversor.
   - Avisos por umbral del dólar, por movimientos fuertes y por cambios de la gasolina.

@@ -1,6 +1,6 @@
 // Vigía · utilidades de la app.
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.5.1";
 
 export const $ = (sel, raiz = document) => raiz.querySelector(sel);
 export const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
