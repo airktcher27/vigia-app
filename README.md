@@ -76,6 +76,33 @@ La pestaña **Indicadores** guarda el historial del dólar, la gasolina y una ca
 - **Avisos** (Ajustes → Indicadores): si el dólar sube o baja de los valores que pongas, si se mueve 1,5 % o más en un día, si cambia la gasolina y, si lo activas, si baja 5 % o más algo de la canasta. Tus ajustes van cifrados en `vigia-datos`, y el revisor manda los avisos por ntfy.
 - **Conversor**: pesos a dólares, euros y reales con la tasa del día.
 
+## Avisos privados con tu propio ntfy
+
+En ntfy.sh, cualquiera que adivine un tema puede leer lo que llega ahí. Con tu propio servidor de ntfy (el de mateostack) y un token, solo tú lees tus avisos. Todas tus apps ya aceptan **servidor** y **token** en *Ajustes → Avisos al celular*; mientras no los cambies, siguen usando ntfy.sh.
+
+1. **En el servidor** (archivo `server.yml` de ntfy; si corre en Docker, antepón `docker exec -it ntfy` a cada comando):
+   ```yaml
+   base-url: "https://LA-DIRECCION-DE-TU-NTFY"
+   auth-file: "/var/lib/ntfy/user.db"
+   auth-default-access: "deny-all"
+   cache-file: "/var/lib/ntfy/cache.db"   # hace falta para los avisos programados de Pulso
+   behind-proxy: true                     # porque Caddy va delante
+   ```
+   Reinicia ntfy y crea dos usuarios: uno que solo lee (tu celular) y otro que solo escribe (tus apps):
+   ```
+   ntfy user add mateo
+   ntfy access mateo '*' read-only
+   ntfy user add apps
+   ntfy access apps '*' write-only
+   ntfy token add apps
+   ```
+   El último comando muestra un token que empieza por `tk_`. Es lo único que van a usar tus apps.
+2. **En el celular**, app ntfy → *Ajustes → Administrar usuarios* → agrega tu servidor con el usuario `mateo` y su contraseña. Luego suscríbete a cada tema con **Usar otro servidor** y la dirección de tu ntfy.
+3. **En cada app**, *Ajustes → Avisos al celular*: cambia el servidor por el tuyo, pega el token `tk_…` y toca **Enviar aviso de prueba**. Son: Vigía, Semestre, Notas, Viaje, Alacena, Pulso, Paideia y Periódico; en el PC, Semáforo (desde la 0.1.1).
+4. Cuando todas lleguen bien, borra en el celular las suscripciones viejas de ntfy.sh.
+
+Los canales cifrados (Umbral, la tarjeta «Tu PC» de Inicio y la lista compartida de Alacena) se quedan en ntfy.sh: ahí solo viaja texto ilegible. Si tu servidor se apaga, los avisos no llegan; Vigía, Semestre, Notas y Viaje vuelven a intentar en la siguiente revisión.
+
 ## Límites de esta versión
 
 - Las páginas que cargan su contenido con JavaScript o que piden iniciar sesión todavía no se pueden leer.
