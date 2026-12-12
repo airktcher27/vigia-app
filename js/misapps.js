@@ -4,6 +4,8 @@
 // El registro misapps/estado (cifrado en vigia-datos) guarda lo que encontró. Para no escribir
 // en vigia-datos a cada ronda, solo cambia cuando algo cambia (o como mucho una vez por hora).
 
+import { horarioEsperado, cronsDelWorkflow } from "./cron.js";
+
 export const APPS_POR_DEFECTO = [
   { carpeta: "inicio-app", nombre: "Inicio" },
   { carpeta: "finanzas-app", nombre: "Finanzas" },
@@ -19,6 +21,7 @@ export const APPS_POR_DEFECTO = [
 
 const HORA = 3600e3;
 const CADA_ACCIONES = 30 * 60e3; // las Actions se miran cada 30 minutos
+const CADA_HORARIOS = 12 * HORA; // los archivos de los workflows (su cron) se releen cada 12 horas
 const FALLOS_PARA_CAIDA = 2; // dos rondas seguidas sin responder (unos 10 minutos)
 
 export function listaDeApps(ajustes = {}) {
@@ -36,32 +39,62 @@ export function paginaViva(p) {
   return /<title/i.test(html) && !/site not found/i.test(html);
 }
 
-// Para las Actions programadas: cada cuánto corren, según las dos últimas corridas por horario.
-function limiteAtraso(programadas) {
-  if (programadas.length < 2) return 26 * HORA;
-  const hueco = programadas[0].t - programadas[1].t;
-  return Math.max(hueco * 1.1 + 2 * HORA, 3 * HORA);
+// Margen antes de dar por atrasada una Action programada. GitHub retrasa los horarios a veces
+// varias horas (un domingo se retrasó unas 8 h), así que el margen crece con la frecuencia:
+// un cuarto del intervalo, entre 3 y 12 horas. Un workflow semanal avisa ~180 h después del anterior.
+export function margenAtraso(cada) {
+  return Math.min(Math.max(cada * 0.25, 3 * HORA), 12 * HORA);
+}
+
+// Si no se pudo leer el horario del workflow: se deduce de las corridas, con mucho margen.
+function limiteSinHorario(programadas) {
+  if (programadas.length < 2) return 8 * 24 * HORA;
+  let hueco = 0;
+  for (let i = 1; i < programadas.length; i++) hueco = Math.max(hueco, programadas[i - 1].t - programadas[i].t);
+  return Math.max(hueco * 1.1 + 12 * HORA, 26 * HORA);
 }
 
 // Resume las corridas de un repo por workflow (las más nuevas primero).
-export function resumirCorridas(corridas, ahora) {
+// horarios: { [workflow_id]: { crons, estado, creado } } leído de los archivos del repo.
+// programadasPorId: { [workflow_id]: corridas por horario } (para que no las tapen otras más frecuentes).
+export function resumirCorridas(corridas, ahora, horarios = null, programadasPorId = {}) {
   const porWorkflow = new Map();
-  for (const c of corridas) {
+  const vistasYa = new Set();
+  for (const c of [...corridas, ...Object.values(programadasPorId).flat()]) {
+    if (vistasYa.has(c.id)) continue; // las corridas por horario pueden venir en las dos listas
+    vistasYa.add(c.id);
     if (!porWorkflow.has(c.workflow_id)) porWorkflow.set(c.workflow_id, []);
     porWorkflow.get(c.workflow_id).push(c);
   }
   const out = [];
-  for (const lista of porWorkflow.values()) {
+  for (const [id, lista] of porWorkflow) {
     lista.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
     const terminadas = lista.filter((c) => c.status === "completed");
     const ultima = terminadas[0];
     if (!ultima) continue;
     const programadas = lista.filter((c) => c.event === "schedule").map((c) => ({ t: Date.parse(c.created_at), c }));
     const okProgramada = programadas.find((x) => x.c.conclusion === "success");
+    const h = horarios ? horarios[id] : undefined;
     let atrasado = false;
-    if (programadas.length) {
+    let apagado = false;
+    let tocaba = 0;
+    let programado = programadas.length > 0;
+    if (h) {
+      // Horario leído del archivo: es lo que manda.
+      programado = h.crons.length > 0;
+      if (h.estado === "disabled_inactivity" && programado) apagado = true;
+      else if (h.estado === "active" && programado) {
+        const he = horarioEsperado(h.crons, ahora);
+        if (he) {
+          const ultimaProg = programadas.length ? programadas[0].t : 0;
+          const corrioDespues = ultimaProg >= he.esperado - 10 * 60e3;
+          const existia = !h.creado || h.creado < he.esperado;
+          if (!corrioDespues && existia && ahora - he.esperado > margenAtraso(he.cada)) { atrasado = true; tocaba = he.esperado; }
+        }
+      }
+    } else if (horarios === null && programadas.length) {
       const desde = okProgramada ? okProgramada.t : programadas[programadas.length - 1].t;
-      atrasado = ahora - Math.max(desde, programadas[0].t) > limiteAtraso(programadas);
+      atrasado = ahora - Math.max(desde, programadas[0].t) > limiteSinHorario(programadas);
     }
     out.push({
       id: ultima.workflow_id,
@@ -70,9 +103,11 @@ export function resumirCorridas(corridas, ahora) {
       corrida: ultima.id,
       t: Date.parse(ultima.updated_at || ultima.created_at),
       url: ultima.html_url || "",
-      programado: programadas.length > 0,
+      programado,
       ultimaProgramadaOk: okProgramada ? okProgramada.t : 0,
-      atrasado,
+      atrasado: atrasado || apagado,
+      apagado,
+      tocaba,
     });
   }
   return out;
@@ -80,18 +115,57 @@ export function resumirCorridas(corridas, ahora) {
 
 const FALLA = new Set(["failure", "timed_out", "startup_failure"]);
 
-async function corridasDe(owner, repo, token, fetchFn) {
-  const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "vigia-revisor" };
+function cabeceras(token, accept = "application/vnd.github+json") {
+  const headers = { Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "vigia-revisor" };
   if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+async function pedirJson(url, token, fetchFn) {
   try {
-    const r = await fetchFn(`https://api.github.com/repos/${owner}/${repo}/actions/runs?per_page=40&exclude_pull_requests=true`, { headers });
+    const r = await fetchFn(url, { headers: cabeceras(token) });
     if (r.status === 404 || r.status === 403) return { acceso: false };
     if (!r.ok) return { error: true };
-    const j = await r.json();
-    return { acceso: true, corridas: j.workflow_runs || [] };
+    return { acceso: true, json: await r.json() };
   } catch {
     return { error: true };
   }
+}
+
+async function corridasDe(owner, repo, token, fetchFn) {
+  const r = await pedirJson(`https://api.github.com/repos/${owner}/${repo}/actions/runs?per_page=40&exclude_pull_requests=true`, token, fetchFn);
+  return r.acceso ? { acceso: true, corridas: r.json.workflow_runs || [] } : r;
+}
+
+// Lee la lista de workflows del repo y el cron de cada uno. Devuelve { [id]: { crons, estado, creado } } o null.
+async function horariosDe(owner, repo, token, fetchFn) {
+  const lista = await pedirJson(`https://api.github.com/repos/${owner}/${repo}/actions/workflows?per_page=100`, token, fetchFn);
+  if (!lista.acceso) return null;
+  const out = {};
+  for (const w of lista.json.workflows || []) {
+    if (!w.path || !/^\.github\/workflows\//.test(w.path)) continue; // los de GitHub Pages, Dependabot, etc. no tienen archivo
+    let texto = null;
+    try {
+      const r = await fetchFn(`https://api.github.com/repos/${owner}/${repo}/contents/${w.path}`, { headers: cabeceras(token, "application/vnd.github.raw") });
+      if (r.ok) texto = await r.text();
+    } catch { /* sin archivo: queda sin horario */ }
+    if (texto === null) return null; // si un archivo no se pudo leer, mejor no adivinar ninguno
+    out[w.id] = { crons: cronsDelWorkflow(texto), estado: w.state || "active", creado: Date.parse(w.created_at) || 0 };
+  }
+  return out;
+}
+
+async function programadasDe(owner, repo, id, token, fetchFn) {
+  const r = await pedirJson(`https://api.github.com/repos/${owner}/${repo}/actions/workflows/${id}/runs?event=schedule&per_page=5&exclude_pull_requests=true`, token, fetchFn);
+  return r.acceso ? r.json.workflow_runs || [] : [];
+}
+
+// «dom 13 de dic a las 6:41 a. m.», en hora de Colombia
+function cuandoTocaba(t) {
+  const z = { timeZone: "America/Bogota" };
+  const f = (op) => new Intl.DateTimeFormat("es-CO", { ...z, ...op }).format(t);
+  const sinPunto = (x) => x.replace(/\.$/, "");
+  return `${sinPunto(f({ weekday: "short" }))} ${f({ day: "numeric" })} de ${sinPunto(f({ month: "short" }))} a las ${f({ hour: "numeric", minute: "2-digit" })}`;
 }
 
 // Una ronda de Mis apps. Devuelve { estado, cambio, avisos, revisadas }.
@@ -100,7 +174,7 @@ export async function revisarMisApps({
   tokens = [], repoPropio = "vigia-app", pausaReintento = 5000,
 }) {
   const p = previo || {};
-  const estado = { apps: {}, acciones: { ...(p.acciones || {}) }, avisadas: [...(p.avisadas || [])], tAcciones: p.tAcciones || 0, revisadaEn: p.revisadaEn || 0 };
+  const estado = { apps: {}, acciones: { ...(p.acciones || {}) }, horarios: { ...(p.horarios || {}) }, avisadas: [...(p.avisadas || [])], tAcciones: p.tAcciones || 0, revisadaEn: p.revisadaEn || 0 };
   if (ajustes.misAppsActivo === false || !owner) return { estado: p, cambio: false, avisos: 0, revisadas: 0 };
   const lista = listaDeApps(ajustes);
   const base = `https://${owner.toLowerCase()}.github.io/`;
@@ -150,13 +224,28 @@ export async function revisarMisApps({
     const repos = lista.map((a) => a.carpeta).filter((r) => !r.includes("/"));
     for (const repo of repos) {
       let res = { acceso: false };
-      for (const token of [...tokens.filter(Boolean), ""]) {
-        res = await corridasDe(owner, repo, token, fetchFn);
+      let token = "";
+      for (const tk of [...tokens.filter(Boolean), ""]) {
+        res = await corridasDe(owner, repo, tk, fetchFn);
+        token = tk;
         if (res.acceso || res.error) break;
       }
       if (res.error) continue; // GitHub no respondió: se queda lo de la vez anterior
-      if (!res.acceso) { estado.acciones[repo] = { acceso: false, workflows: [] }; continue; }
-      const workflows = resumirCorridas(res.corridas, ahora)
+      if (!res.acceso) { estado.acciones[repo] = { acceso: false, workflows: [] }; delete estado.horarios[repo]; continue; }
+      // El horario de cada workflow sale de su archivo (se relee cada 12 h)
+      let hor = estado.horarios[repo];
+      if (!hor || ahora - hor.t >= CADA_HORARIOS) {
+        const leidos = await horariosDe(owner, repo, token, fetchFn);
+        // Si no se pudo leer, se guarda la vez anterior (o nada) y se reintenta en 12 h
+        hor = estado.horarios[repo] = leidos ? { t: ahora, wf: leidos } : { t: ahora, wf: hor ? hor.wf : null };
+      }
+      const programadasPorId = {};
+      if (hor.wf) {
+        for (const [id, h] of Object.entries(hor.wf)) {
+          if (h.crons.length && h.estado === "active") programadasPorId[id] = await programadasDe(owner, repo, id, token, fetchFn);
+        }
+      }
+      const workflows = resumirCorridas(res.corridas, ahora, hor.wf, programadasPorId)
         .filter((w) => !(repo === repoPropio && /revisar/i.test(w.nombre))); // el propio revisor: si corre, no está atrasado
       const previos = new Map(((p.acciones || {})[repo]?.workflows || []).map((w) => [w.id, w]));
       for (const w of workflows) {
@@ -169,8 +258,10 @@ export async function revisarMisApps({
         }
         w.avisadoAtraso = antes.avisadoAtraso || 0;
         if (w.atrasado && ahora - w.avisadoAtraso > 24 * HORA) {
-          const cuando = w.ultimaProgramadaOk ? `La última vez que salió bien fue hace ${Math.round((ahora - w.ultimaProgramadaOk) / HORA)} h.` : "Aún no ha salido bien ninguna vez por horario.";
-          if (await mandar({ titulo: `«${w.nombre}» de ${nombreApp} está atrasado`, mensaje: `No ha corrido a su hora. ${cuando} GitHub apaga los horarios de los repos sin actividad en 60 días.`, prioridad: 3, etiquetas: ["hourglass"] }, w.url)) {
+          const aviso = w.apagado
+            ? { titulo: `GitHub apagó el horario de «${w.nombre}» en ${nombreApp}`, mensaje: "GitHub lo desactivó porque el repo lleva 60 días sin cambios. Se vuelve a encender en la pestaña Actions del repo." }
+            : { titulo: `«${w.nombre}» de ${nombreApp} está atrasado`, mensaje: `Le tocaba correr el ${cuandoTocaba(w.tocaba || ahora)} y aún no ha corrido.` };
+          if (await mandar({ ...aviso, prioridad: 3, etiquetas: ["hourglass"] }, w.url)) {
             w.avisadoAtraso = ahora;
           }
         }
@@ -179,6 +270,7 @@ export async function revisarMisApps({
       estado.acciones[repo] = { acceso: true, workflows };
     }
     for (const k of Object.keys(estado.acciones)) if (!repos.includes(k)) delete estado.acciones[k];
+    for (const k of Object.keys(estado.horarios)) if (!repos.includes(k)) delete estado.horarios[k];
     estado.avisadas = estado.avisadas.slice(-60);
   }
 

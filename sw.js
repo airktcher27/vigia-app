@@ -1,8 +1,8 @@
 // Permite abrir la app sin internet. Siempre intenta traer la versión nueva primero.
-const CACHE = "vigia-v0.4.0";
+const CACHE = "vigia-v0.4.1";
 const ARCHIVOS = [
   "./", "index.html", "css/temas.css", "css/estilos.css", "css/gatitos.css",
-  "js/app.js", "js/nucleo.js", "js/registros.js", "js/motor.js", "js/misapps.js",
+  "js/app.js", "js/nucleo.js", "js/registros.js", "js/motor.js", "js/misapps.js", "js/cron.js",
   "js/comun/sync.js", "js/comun/crypto.js", "js/comun/github.js", "js/comun/merge.js",
   "js/comun/store.js", "js/comun/errors.js", "js/comun/documento.js",
   "manifest.webmanifest", "img/icono.svg", "img/icono-192.png",

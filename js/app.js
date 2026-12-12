@@ -381,7 +381,7 @@ function pintarMisApps() {
       ? `<span class="tv-pie">Sus Actions no se ven: es privado (agrega el secreto VIGIA_MONITOR_TOKEN para verlas).</span>`
       : (acc.workflows || []).map((w) => {
           const mal = ["failure", "timed_out", "startup_failure"].includes(w.conclusion);
-          const estadoW = mal ? "falló" : w.atrasado ? "atrasado" : w.conclusion === "success" ? "bien" : w.conclusion || "—";
+          const estadoW = mal ? "falló" : w.apagado ? "GitHub apagó su horario" : w.atrasado ? "atrasado" : w.conclusion === "success" ? "bien" : w.conclusion || "—";
           return `<span class="tv-regla">${mal || w.atrasado ? "⚠︎ " : ""}${escapar(w.nombre)}: ${escapar(estadoW)} <span class="sutil">· ${escapar(hace(w.t))}</span>${w.url && (mal || w.atrasado) ? ` · <a href="${escapar(w.url)}" target="_blank" rel="noopener">ver</a>` : ""}</span>`;
         }).join("");
     const url = owner ? `https://${owner.toLowerCase()}.github.io/${a.carpeta}/` : "";
