@@ -60,7 +60,7 @@ function limiteSinHorario(programadas) {
 export function resumirCorridas(corridas, ahora, horarios = null, programadasPorId = {}) {
   const porWorkflow = new Map();
   const vistasYa = new Set();
-  for (const c of [...corridas, ...Object.values(programadasPorId).flat()]) {
+  for (const c of [...corridas, ...Object.values(programadasPorId).filter(Boolean).flat()]) {
     if (vistasYa.has(c.id)) continue; // las corridas por horario pueden venir en las dos listas
     vistasYa.add(c.id);
     if (!porWorkflow.has(c.workflow_id)) porWorkflow.set(c.workflow_id, []);
@@ -83,12 +83,13 @@ export function resumirCorridas(corridas, ahora, horarios = null, programadasPor
       // Horario leído del archivo: es lo que manda.
       programado = h.crons.length > 0;
       if (h.estado === "disabled_inactivity" && programado) apagado = true;
-      else if (h.estado === "active" && programado) {
+      else if (h.estado === "active" && programado && programadasPorId[id] !== null) {
         const he = horarioEsperado(h.crons, ahora);
         if (he) {
           const ultimaProg = programadas.length ? programadas[0].t : 0;
           const corrioDespues = ultimaProg >= he.esperado - 10 * 60e3;
-          const existia = !h.creado || h.creado < he.esperado;
+          // Un horario puesto o cambiado después de la hora que le tocaba aún no ha tenido su primera vez
+          const existia = Math.max(h.creado || 0, h.cambiado || 0) < he.esperado;
           if (!corrioDespues && existia && ahora - he.esperado > margenAtraso(he.cada)) { atrasado = true; tocaba = he.esperado; }
         }
       }
@@ -137,8 +138,15 @@ async function corridasDe(owner, repo, token, fetchFn) {
   return r.acceso ? { acceso: true, corridas: r.json.workflow_runs || [] } : r;
 }
 
-// Lee la lista de workflows del repo y el cron de cada uno. Devuelve { [id]: { crons, estado, creado } } o null.
-async function horariosDe(owner, repo, token, fetchFn) {
+// Cuándo se cambió por última vez el archivo del workflow (un horario recién puesto aún no ha tenido su primera hora).
+async function cambiadoEn(owner, repo, path, token, fetchFn) {
+  const r = await pedirJson(`https://api.github.com/repos/${owner}/${repo}/commits?path=${encodeURIComponent(path)}&per_page=1`, token, fetchFn);
+  const c = r.acceso && Array.isArray(r.json) ? r.json[0] : null;
+  return c ? Date.parse(c.commit?.committer?.date || c.commit?.author?.date || "") || null : null;
+}
+
+// Lee la lista de workflows del repo y el cron de cada uno. Devuelve { [id]: { crons, estado, creado, cambiado } } o null.
+async function horariosDe(owner, repo, token, fetchFn, anterior = null, ahora = Date.now()) {
   const lista = await pedirJson(`https://api.github.com/repos/${owner}/${repo}/actions/workflows?per_page=100`, token, fetchFn);
   if (!lista.acceso) return null;
   const out = {};
@@ -150,14 +158,21 @@ async function horariosDe(owner, repo, token, fetchFn) {
       if (r.ok) texto = await r.text();
     } catch { /* sin archivo: queda sin horario */ }
     if (texto === null) return null; // si un archivo no se pudo leer, mejor no adivinar ninguno
-    out[w.id] = { crons: cronsDelWorkflow(texto), estado: w.state || "active", creado: Date.parse(w.created_at) || 0 };
+    const crons = cronsDelWorkflow(texto);
+    let cambiado = crons.length ? await cambiadoEn(owner, repo, w.path, token, fetchFn) : 0;
+    if (cambiado === null) {
+      // Sin la fecha del último cambio: si el horario es el mismo de antes, se guarda la fecha de antes; si es nuevo, cuenta desde ahora
+      const prev = anterior && anterior[w.id];
+      cambiado = prev && prev.crons.join("|") === crons.join("|") ? prev.cambiado || 0 : ahora;
+    }
+    out[w.id] = { crons, estado: w.state || "active", creado: Date.parse(w.created_at) || 0, cambiado };
   }
   return out;
 }
 
 async function programadasDe(owner, repo, id, token, fetchFn) {
   const r = await pedirJson(`https://api.github.com/repos/${owner}/${repo}/actions/workflows/${id}/runs?event=schedule&per_page=5&exclude_pull_requests=true`, token, fetchFn);
-  return r.acceso ? r.json.workflow_runs || [] : [];
+  return r.acceso ? r.json.workflow_runs || [] : null; // null: no se supo (no se adivina atraso)
 }
 
 // «dom 13 de dic a las 6:41 a. m.», en hora de Colombia
@@ -235,7 +250,7 @@ export async function revisarMisApps({
       // El horario de cada workflow sale de su archivo (se relee cada 12 h)
       let hor = estado.horarios[repo];
       if (!hor || ahora - hor.t >= CADA_HORARIOS) {
-        const leidos = await horariosDe(owner, repo, token, fetchFn);
+        const leidos = await horariosDe(owner, repo, token, fetchFn, hor ? hor.wf : null, ahora);
         // Si no se pudo leer, se guarda la vez anterior (o nada) y se reintenta en 12 h
         hor = estado.horarios[repo] = leidos ? { t: ahora, wf: leidos } : { t: ahora, wf: hor ? hor.wf : null };
       }
