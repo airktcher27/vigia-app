@@ -4,6 +4,7 @@
 //   estado/<id>       lo que encontró el revisor en cada una   → los escribe el revisor
 //   revisor/ultimo    el último "Revisar ahora" atendido       → lo escribe el revisor
 //   misapps/estado    si tus apps responden y sus Actions      → lo escribe el revisor
+//   indicadores/avisos qué te avisé del dólar, gasolina, canasta → lo escribe el revisor
 // Al estar separados, la app y el revisor nunca se pisan.
 
 export function aRegistros(d) {
@@ -13,6 +14,7 @@ export function aRegistros(d) {
     ...Object.entries(d.estados || {}).map(([id, e]) => ({ col: "estado", id, ...e })),
     ...(d.revisor ? [{ col: "revisor", id: "ultimo", ...d.revisor }] : []),
     ...(d.misapps ? [{ col: "misapps", id: "estado", ...d.misapps }] : []),
+    ...(d.indicadores ? [{ col: "indicadores", id: "avisos", ...d.indicadores }] : []),
   ];
 }
 
@@ -34,5 +36,6 @@ export function desdeRegistros(regs) {
   for (const r of regs.filter((x) => x.col === "estado")) estados[r.id] = sin(r);
   const rev = regs.find((r) => r.col === "revisor" && r.id === "ultimo");
   const ma = regs.find((r) => r.col === "misapps" && r.id === "estado");
-  return { ajustes: aj ? sin(aj) : {}, vigias, estados, revisor: rev ? sin(rev) : null, misapps: ma ? sin(ma) : null };
+  const ind = regs.find((r) => r.col === "indicadores" && r.id === "avisos");
+  return { ajustes: aj ? sin(aj) : {}, vigias, estados, revisor: rev ? sin(rev) : null, misapps: ma ? sin(ma) : null, indicadores: ind ? sin(ind) : null };
 }

@@ -1,0 +1,40 @@
+# Vigía · indicadores (dólar, euro, real, gasolina y canasta). Corre cuatro veces al día
+# y cuando tocas «Actualizar ahora» en la pestaña Indicadores. No necesita secretos:
+# todo lo que baja es público y lo guarda en indicadores/ de este mismo repo.
+name: Indicadores
+
+on:
+  schedule:
+    - cron: "23 1,12,17,22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: indicadores
+  cancel-in-progress: false
+
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bajar los indicadores
+        run: node revisor/indicadores.mjs
+      - name: Guardar si cambiaron
+        run: |
+          git add indicadores
+          if git diff --cached --quiet; then echo "Sin cambios."; exit 0; fi
+          git config user.name "Vigía · indicadores"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Indicadores $(TZ=America/Bogota date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase --quiet origin "${GITHUB_REF_NAME}" && git push --quiet origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep 5
+          done
+          echo "::error::No pude guardar los indicadores."; exit 1

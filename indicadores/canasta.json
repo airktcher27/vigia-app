@@ -1,0 +1,15 @@
+{
+  "nota": "Productos de la canasta. Para cambiarla, edita esta lista (nombre y enlace del producto en Jumbo, Olímpica, Carulla o Metro). Este archivo es público.",
+  "productos": [
+    { "id": "huevos", "nombre": "Huevos AA ×30", "url": "https://www.olimpica.com/huevo-aa-rojo-pet-kikes-30un-7707304621100-1353948/p" },
+    { "id": "leche", "nombre": "Leche entera 1 L", "url": "https://www.jumbocolombia.com/leche-entera-supercremosa-alqueria-1l-tetrapack-3585371/p" },
+    { "id": "arroz", "nombre": "Arroz 1 kg", "url": "https://www.olimpica.com/arroz-diana-1-kg-7702511000021-518232/p" },
+    { "id": "avena", "nombre": "Avena en hojuelas 400 g", "url": "https://www.jumbocolombia.com/avena-hojuela-quaker-x400gr/p" },
+    { "id": "pollo", "nombre": "Pechuga de pollo 600 g", "url": "https://www.jumbocolombia.com/pechuga-de-pollo-x600g-0696688/p" },
+    { "id": "atun", "nombre": "Atún en agua 160 g", "url": "https://www.olimpica.com/atun-zenu-lomo-e-agua-160g/p" },
+    { "id": "cafe", "nombre": "Café molido 250 g", "url": "https://www.jumbocolombia.com/cafe-sello-rojo-x-250g/p" },
+    { "id": "pan", "nombre": "Pan tajado 600 g", "url": "https://www.jumbocolombia.com/pan-tajado-bimbo-blanco-600g-3670722/p" },
+    { "id": "pasta", "nombre": "Pasta 500 g", "url": "https://www.jumbocolombia.com/pasta-clasica-tallarin-doria-x-500-g/p" },
+    { "id": "aceite", "nombre": "Aceite de girasol 900 ml", "url": "https://www.jumbocolombia.com/aceite-premier-girasol-x900ml/p" }
+  ]
+}

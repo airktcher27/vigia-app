@@ -36,7 +36,7 @@ Para no dar falsas alarmas:
 
 ## Precios
 
-- **Seguir un precio**: pega el enlace de un producto. Funciona con las tiendas que publican el precio en el formato estándar de schema.org (Buscalibre y la mayoría de tiendas).
+- **Seguir un precio**: pega el enlace de un producto. Funciona con las tiendas que publican el precio en el formato estándar de schema.org (Buscalibre y la mayoría de tiendas), y con los supermercados VTEX (Jumbo, Olímpica, Carulla y Metro), que se leen por su catálogo público.
 - **Importar de Buscalibre**: en Precios → «Importar de Buscalibre», arrastra el botón «Vigía · importar» a la barra de favoritos. Luego, con tu carro abierto, tócalo: trae los libros del carro y de «Guardado para más tarde», con sus precios y portadas. Cada vez que lo tocas también guarda los precios de ese momento.
 - **Tiendas que bloquean a GitHub** (Buscalibre responde 403 a sus servidores): sus precios los revisa la **Estación** en tu PC (Ajustes → Vigía · precios): todos al encender el PC, luego cada ~2 horas mientras esté abierta, y cuando pulses **«Escanear precios»** (en Inicio de la Estación o en el menú de su icono junto al reloj). Te avisa por ntfy igual. Si otra tienda responde 403 al revisor, pasa sola a la Estación.
 - **Cada cuánto se revisa**: cada producto, más o menos cada 2 horas. «Revisar ahora» en la pestaña Precios los revisa todos.
@@ -61,6 +61,20 @@ La pestaña **Mis apps** muestra si tus apps de GitHub Pages están en línea. E
 - **Repos privados**: las Actions de los repos públicos se ven solas. Para ver las de los privados, crea en `vigia-app` el secreto opcional `VIGIA_MONITOR_TOKEN`: un token *fine-grained* con **Actions: Read-only** y **Contents: Read-only** sobre esos repos (Contents sirve para leer el horario de cada workflow). El mismo token del Semáforo sirve.
 - El estado va cifrado en `vigia-datos` (registro `misapps/estado`). Inicio lo muestra en su tarjeta «Mis apps».
 
+## Indicadores
+
+La pestaña **Indicadores** guarda el historial del dólar, la gasolina y una canasta de productos, con gráficas:
+
+- **Qué sigue**:
+  - **Dólar (TRM)**: la oficial de la Superfinanciera, en datos.gov.co, con historia desde 2010.
+  - **Euro y real**: cruzados con la TRM a partir de las tasas del BCE (Frankfurter).
+  - **Gasolina corriente y GNV**: precio de referencia en Bogotá publicado por SICOM (Ministerio de Minas).
+  - **Canasta**: diez productos de Jumbo y Olímpica. La lista está en `indicadores/canasta.json` y se cambia editando ese archivo (cada producto lleva su enlace de la tienda).
+- **Cada cuánto**: la Action «Indicadores» corre 4 veces al día (8:23 p. m., 7:23 a. m., 12:23 p. m. y 5:23 p. m. de Bogotá). El botón **Actualizar ahora** la lanza al momento.
+- **Dónde quedan los datos**: son públicos, así que van sin cifrar en la carpeta `indicadores/` de este repo y los sirve GitHub Pages. Solo se guardan los cambios, una línea por día.
+- **Avisos** (Ajustes → Indicadores): si el dólar sube o baja de los valores que pongas, si se mueve 1,5 % o más en un día, si cambia la gasolina y, si lo activas, si baja 5 % o más algo de la canasta. Tus ajustes van cifrados en `vigia-datos`, y el revisor manda los avisos por ntfy.
+- **Conversor**: pesos a dólares, euros y reales con la tasa del día.
+
 ## Límites de esta versión
 
 - Las páginas que cargan su contenido con JavaScript o que piden iniciar sesión todavía no se pueden leer.
@@ -72,9 +86,15 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.5.0**: Indicadores.
+  - Historial del dólar, euro, real, gasolina, GNV y una canasta de 10 productos, con gráficas y conversor.
+  - Avisos por umbral del dólar, por movimientos fuertes y por cambios de la gasolina.
+  - Precios lee también Jumbo, Olímpica, Carulla y Metro.
+
 - **0.4.1**: arreglo de los avisos de atraso.
   - Ya no avisa por error que un workflow semanal (como «Novedades de la semana» de Paideia) está atrasado: lee su horario y da margen según cada cuánto corre.
   - Avisa aparte cuando GitHub apaga un horario por inactividad.
+
 - **0.4.0**: Mis apps.
   - Avisa si se cae una de tus apps o si falla o se atrasa una de sus GitHub Actions.
   - Pestaña Mis apps y su sección en Ajustes.

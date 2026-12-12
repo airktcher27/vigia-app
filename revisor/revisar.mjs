@@ -10,10 +10,12 @@ import { createGithub } from "../js/comun/github.js";
 import { runSync, CAP_GZ } from "../js/comun/sync.js";
 import { estable } from "../js/comun/documento.js";
 import { pathToFileURL } from "node:url";
-import { evaluar, evaluarPrecio, tocaPrecio, esSoloPC, nombreDe } from "../js/motor.js";
+import { evaluar, evaluarPrecio, tocaPrecio, esSoloPC, nombreDe, urlDePrecio } from "../js/motor.js";
+import { evaluarIndicadores } from "../js/indicadores.js";
+import { readFile } from "node:fs/promises";
 import { revisarMisApps } from "../js/misapps.js";
 
-export const VERSION = "0.4.1";
+export const VERSION = "0.5.0";
 const AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Vigia/0.1";
 const MAX_BYTES = 6 * 1024 * 1024;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -119,7 +121,12 @@ const sinMeta = (r) => {
 };
 
 // Revisa todas las vigías activas. Separado de la red de GitHub para poder probarlo.
-export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = fetch, pedido = "", pausaConfirmar = 20000, pausaReintento = 5000, pausaPrecios = 800, urlApp = "", owner = "", tokensLectura = [], repoApp = "vigia-app", log = () => {} }) {
+// Lo que armó el flujo «Indicadores» en este mismo repo (indicadores/resumen.json).
+async function leerResumenLocal() {
+  try { return JSON.parse(await readFile(new URL("../indicadores/resumen.json", import.meta.url), "utf8")); } catch { return null; }
+}
+
+export async function revisarTodo({ store, leerResumen = leerResumenLocal, ahora = () => Date.now(), fetchFn = fetch, pedido = "", pausaConfirmar = 20000, pausaReintento = 5000, pausaPrecios = 800, urlApp = "", owner = "", tokensLectura = [], repoApp = "vigia-app", log = () => {} }) {
   const vivos = (await store.getAllRecords()).filter((r) => !r.deleted);
   const ajustes = vivos.find((r) => r.col === "ajustes" && r.id === "general") || {};
   const vigias = vivos.filter((r) => r.col === "vigias");
@@ -145,7 +152,7 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
       const toca = todosLosPrecios || !previo || previo.avisoPendiente || tocaPrecio(v.id, ahora());
       if (!toca) continue;
       if (revisadas) await espera(pausaPrecios);
-      const pagina = await traerConReintento(v.url, { fetchFn, pausaReintento });
+      const pagina = await traerConReintento(urlDePrecio(v.url), { fetchFn, pausaReintento });
       r = evaluarPrecio(v, pagina, previo, { ahora: ahora() });
       const pendiente = r.estado.avisoPendiente || null;
       if (r.aviso || pendiente) preciosConAviso.push({ v, estado: r.estado, aviso: r.aviso || pendiente, nuevo: !!r.aviso });
@@ -208,6 +215,16 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
     avisos += m.avisos;
     appsRevisadas = m.revisadas;
     if (m.cambio) cambios.push(marca({ col: "misapps", id: "estado", ...m.estado }));
+  }
+
+  // Indicadores: avisos del dólar, la gasolina y la canasta (según tus ajustes).
+  const resumen = await leerResumen();
+  if (resumen) {
+    const regInd = vivos.find((r) => r.col === "indicadores" && r.id === "avisos");
+    const previoInd = sinMeta(regInd);
+    const { estado: estInd, avisos: porAvisar } = evaluarIndicadores(resumen, ajustes.indicadores, previoInd);
+    for (const a of porAvisar) if (await avisar(ajustes, a, urlApp ? `${urlApp}#indicadores` : "", { fetchFn })) avisos++;
+    if (!previoInd || estable(estInd) !== estable(previoInd)) cambios.push(marca({ col: "indicadores", id: "avisos", ...estInd }));
   }
 
   // Estados de vigías que ya no existen.

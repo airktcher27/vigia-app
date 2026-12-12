@@ -2,6 +2,8 @@
 // GitHub Actions (Node) y las pruebas. Decide, a partir del HTML de una página y de lo que se
 // sabía antes, si hay algo que avisar.
 
+import { leerVTEX, urlCatalogoVTEX } from "./indicadores.js";
+
 export const MAX_EVENTOS = 30;
 export const ERROR_AVISAR_MS = 30 * 60 * 1000; // si la página lleva media hora fallando, te aviso
 export const ACEPTAR_CORTA_MS = 60 * 60 * 1000; // una página más corta durante una hora ya es la nueva normal
@@ -337,6 +339,11 @@ const numero = (v) => {
 // Precio de un producto, del formato estándar que publican la mayoría de tiendas (schema.org en JSON-LD
 // o en meta etiquetas). Devuelve { precio, moneda, disponible, nombre, imagen, precioLista } o null.
 export function extraerPrecio(html) {
+  // Supermercados VTEX (Jumbo, Olímpica, Carulla, Metro): el revisor lee su catálogo en JSON.
+  if (/^\s*\[/.test(String(html))) {
+    const v = leerVTEX(String(html));
+    if (v) return v.precio ? v : { ...v, precio: null };
+  }
   let r = null;
   const bloques = String(html).match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
   for (const b of bloques) {
@@ -398,6 +405,8 @@ export function tocaPrecio(id, ahora) {
 // Tiendas que no dejan entrar a los servidores de GitHub (responden 403): sus precios los revisa la
 // Estación en el PC. Si otra tienda responde 403 al revisor, se marca sola con `soloPC`.
 export const HOSTS_SOLO_PC = ["buscalibre."];
+// Enlace que el revisor descarga para leer el precio: el catálogo JSON en las tiendas VTEX.
+export const urlDePrecio = (url) => urlCatalogoVTEX(url) || url;
 export const esSoloPC = (v, e) => !!e?.soloPC || HOSTS_SOLO_PC.some((h) => { try { return new URL(v.url).hostname.includes(h); } catch { return false; } });
 
 // Igual que evaluar(), para vigías de precio. Solo cambia el estado (y se escribe en GitHub) cuando

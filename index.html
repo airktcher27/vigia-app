@@ -34,9 +34,9 @@
       if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
     } catch {}
   </script>
-  <link rel="stylesheet" href="css/temas.css?v=0.3.0">
-  <link rel="stylesheet" href="css/estilos.css?v=0.3.0">
-  <link rel="stylesheet" href="css/gatitos.css?v=0.3.0">
+  <link rel="stylesheet" href="css/temas.css?v=0.5.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.5.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.5.0">
 </head>
 <body>
   <header class="barra">
@@ -59,6 +59,7 @@
     <nav class="pestanas-vista" id="pestanas" aria-label="Secciones">
       <button type="button" data-vista="paginas">Páginas</button>
       <button type="button" data-vista="precios">Precios <span class="insignia oculto" id="insignia-precios"></span></button>
+      <button type="button" data-vista="indicadores">Indicadores</button>
       <button type="button" data-vista="apps">Mis apps <span class="insignia oculto" id="insignia-apps"></span></button>
     </nav>
 
@@ -90,6 +91,15 @@
           </select></label>
       </div>
       <div id="lista-precios" class="lista-precios"></div>
+    </section>
+
+    <section id="vista-indicadores" class="oculto">
+      <div class="cabeza-lista">
+        <h1>Indicadores</h1>
+        <button type="button" class="boton" id="boton-actualizar-ind">Actualizar ahora</button>
+      </div>
+      <p class="resumen-precios" id="indicadores-info"></p>
+      <div id="indicadores-cuerpo"></div>
     </section>
 
     <section id="vista-apps" class="oculto">
@@ -159,6 +169,12 @@
     </div>
   </dialog>
 
+  <!-- Detalle de un indicador o de un producto de la canasta -->
+  <dialog id="dialogo-indicador" class="dialogo-ancho">
+    <div class="dialogo-cuerpo" id="indicador-cuerpo"></div>
+    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
+  </dialog>
+
   <!-- Importar de Buscalibre -->
   <dialog id="dialogo-importar" class="dialogo-ancho">
     <div class="dialogo-cuerpo" id="importar-cuerpo"></div>
@@ -224,6 +240,20 @@
         </form>
       </div>
       <div class="ajustes-seccion">
+        <h3>Indicadores</h3>
+        <form id="form-indicadores" class="form-indicadores">
+          <p class="ayuda" style="margin-top:0">Avisos al celular por el mismo tema de ntfy. Los manda el revisor, así que necesitan los secretos de siempre.</p>
+          <div class="fila-campos">
+            <label class="campo"><span>Avisarme si el dólar sube de</span><input type="number" name="dolarSobre" min="0" step="any" inputmode="numeric" placeholder="p. ej. 4000"></label>
+            <label class="campo"><span>…o si baja de</span><input type="number" name="dolarBajo" min="0" step="any" inputmode="numeric" placeholder="p. ej. 3400"></label>
+          </div>
+          <p class="ayuda" id="ayuda-dolar"></p>
+          <label class="casilla"><input type="checkbox" name="dolarMovimiento"> Avisarme si el dólar se mueve 1,5 % o más en un día</label>
+          <label class="casilla"><input type="checkbox" name="gasolina"> Avisarme cuando cambie el precio de la gasolina</label>
+          <label class="casilla"><input type="checkbox" name="canasta"> Avisarme cuando un producto de la canasta baje 5 % o más</label>
+        </form>
+      </div>
+      <div class="ajustes-seccion">
         <h3>Mis apps</h3>
         <form id="form-misapps">
           <label class="casilla"><input type="checkbox" name="activo"> Revisar que mis apps respondan y que sus Actions no fallen</label>
@@ -285,6 +315,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=0.3.0"></script>
+  <script type="module" src="js/app.js?v=0.5.0"></script>
 </body>
 </html>

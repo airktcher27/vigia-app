@@ -4,6 +4,8 @@ import { crearDocumento, ESTADOS } from "./comun/documento.js";
 import { aRegistros, desdeRegistros } from "./registros.js";
 import { describirRegla, nombreDe, opciones, REGLAS, formatoPrecio, aplicarPrecio, esSoloPC } from "./motor.js";
 import { APPS_POR_DEFECTO, listaDeApps } from "./misapps.js";
+import { AVISOS_POR_DEFECTO } from "./indicadores.js";
+import { iniciarIndicadores, pintarIndicadores, pintarAjustesIndicadores, cargarResumen } from "./vista-indicadores.js";
 import { VERSION, $, $$, nuevoId, clonar, escapar, preferencia, guardarPreferencia, temaAleatorio, hace, cuando, dominio } from "./nucleo.js";
 
 // Estilos del sistema de diseño "Apps de Mateo" (los colores están en css/temas.css).
@@ -29,12 +31,13 @@ function estiloCompartido() {
   return "sereno";
 }
 
-const AJUSTES = () => ({ ntfyServidor: "https://ntfy.sh", ntfyTema: "", ntfyToken: "", repoApp: "vigia-app" });
-const datosIniciales = () => ({ ajustes: AJUSTES(), vigias: [], estados: {}, revisor: null, misapps: null });
+const AJUSTES = () => ({ ntfyServidor: "https://ntfy.sh", ntfyTema: "", ntfyToken: "", repoApp: "vigia-app", indicadores: AVISOS_POR_DEFECTO() });
+const datosIniciales = () => ({ ajustes: AJUSTES(), vigias: [], estados: {}, revisor: null, misapps: null, indicadores: null });
 
 function normalizarDatos(d) {
   if (!d || typeof d !== "object") return datosIniciales();
   d.ajustes = { ...AJUSTES(), ...(d.ajustes || {}) };
+  d.ajustes.indicadores = { ...AVISOS_POR_DEFECTO(), ...(d.ajustes.indicadores || {}) };
   d.vigias = Array.isArray(d.vigias) ? d.vigias.filter((v) => v && v.id && v.url) : [];
   for (const v of d.vigias) {
     if (!Object.values(REGLAS).includes(v.regla)) v.regla = REGLAS.desaparece;
@@ -46,6 +49,7 @@ function normalizarDatos(d) {
   d.estados = d.estados && typeof d.estados === "object" ? d.estados : {};
   d.revisor ??= null;
   d.misapps ??= null;
+  d.indicadores ??= null;
   return d;
 }
 
@@ -82,6 +86,7 @@ function guardar(estadosNuevos = {}) {
   datos.estados = clonar(estados);
   datos.revisor = ultimo.revisor ? clonar(ultimo.revisor) : null;
   datos.misapps = ultimo.misapps ? clonar(ultimo.misapps) : null;
+  datos.indicadores = ultimo.indicadores ? clonar(ultimo.indicadores) : null;
   sync.guardar(clonar(datos));
 }
 
@@ -228,12 +233,14 @@ function pintar() {
   pintarLista();
   pintarPrecios();
   pintarMisApps();
+  pintarIndicadores();
   if ($("#dialogo-detalle").open) pintarDetalle();
 }
 
 // ---------- pestañas: Páginas / Precios ----------
-const VISTAS = ["paginas", "precios", "apps"];
-let vista = location.hash === "#precios" ? "precios" : location.hash === "#apps" ? "apps" : preferencia("vista", "paginas");
+const VISTAS = ["paginas", "precios", "indicadores", "apps"];
+const vistaDelHash = () => ({ "#precios": "precios", "#apps": "apps", "#indicadores": "indicadores" })[location.hash] || null;
+let vista = vistaDelHash() || preferencia("vista", "paginas");
 if (!VISTAS.includes(vista)) vista = "paginas";
 function pintarVista() {
   for (const b of $$("#pestanas [data-vista]")) b.setAttribute("aria-pressed", String(b.dataset.vista === vista));
@@ -252,8 +259,9 @@ $("#pestanas").addEventListener("click", (e) => {
   if (!b) return;
   vista = b.dataset.vista;
   guardarPreferencia("vista", vista);
-  if (location.hash === "#precios" || location.hash === "#apps") history.replaceState(null, "", location.pathname + location.search);
+  if (vistaDelHash()) history.replaceState(null, "", location.pathname + location.search);
   pintarVista();
+  if (vista === "indicadores") cargarResumen();
 });
 
 function textoRevisor() {
@@ -994,6 +1002,7 @@ async function abrirAjustes() {
   pintarAjustesApariencia();
   pintarAjustesNtfy();
   pintarAjustesMisApps();
+  pintarAjustesIndicadores();
   pintarAjustesRevisor();
   pintarAjustesSync();
   if (!$("#dialogo-ajustes").open) $("#dialogo-ajustes").showModal();
@@ -1197,6 +1206,12 @@ const preset = presetDelEnlace();
 const importada = leerImportacion();
 sync.iniciar();
 consultarRondas();
+iniciarIndicadores({
+  ajustes: () => datos.ajustes,
+  guardarAjustes: (conf) => { datos.ajustes.indicadores = conf; guardar(); mostrarToast("Avisos de indicadores guardados"); },
+  toast: (t, op) => mostrarToast(t, op),
+  github: () => { const c = configGithub(); return c ? { ...c, repoApp: repoApp() } : null; },
+});
 if (preset) abrirVigia(null, preset);
 if (importada) abrirImportar(importada);
 window.addEventListener("hashchange", () => {
@@ -1204,7 +1219,7 @@ window.addEventListener("hashchange", () => {
   if (p) abrirVigia(null, p);
   const imp = leerImportacion();
   if (imp) abrirImportar(imp);
-  if (location.hash === "#precios") { vista = "precios"; pintarVista(); }
+  if (vistaDelHash()) { vista = vistaDelHash(); pintarVista(); }
 });
 
 // Mientras la app está abierta: refresca el estado del revisor y lo que encontró.
@@ -1214,7 +1229,7 @@ setInterval(() => {
   if (!pedido) sync.sincronizar();
 }, 90 * 1000);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") consultarRondas();
+  if (document.visibilityState === "visible") { consultarRondas(); if (vista === "indicadores") cargarResumen(); }
 });
 // "hace X min" se mantiene al día.
 setInterval(() => { if (document.visibilityState === "visible") pintar(); }, 30 * 1000);
