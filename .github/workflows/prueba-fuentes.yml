@@ -9,13 +9,22 @@ jobs:
       - name: Probar fuentes
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-          p() { echo "=== $1"; curl -sS -L -m 30 -A "$UA" -w '\nHTTP %{http_code}\n' "$1" | head -c "${2:-1500}"; echo; }
-          p 'https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=3'
-          p 'https://www.datos.gov.co/resource/32sa-8pi3.json?$select=count(*)'
-          echo "=== SICOM"; curl -sS -L -m 30 -A "$UA" https://www.sicom.gov.co/ -o sicom.html -w 'HTTP %{http_code}\n'; grep -o -i -E '.{0,300}(corriente|acpm|diesel|extra).{0,300}' sicom.html | sed 's/<[^>]*>/ /g; s/  */ /g' | head -20
-          p 'https://open.er-api.com/v6/latest/USD' 600
-          p 'https://api.frankfurter.dev/v1/2025-01-01..2025-01-06?base=USD&symbols=EUR,BRL'
-          p 'https://www.exito.com/api/catalog_system/pub/products/search?ft=leche%20entera&_from=0&_to=1' 2500
-          p 'https://www.carulla.com/api/catalog_system/pub/products/search?ft=huevos&_from=0&_to=1' 2500
-          p 'https://www.olimpica.com/api/catalog_system/pub/products/search?ft=arroz&_from=0&_to=1' 2500
-          p 'https://www.jumbocolombia.com/api/catalog_system/pub/products/search?ft=avena&_from=0&_to=1' 2500
+          curl -sS -L -m 30 -A "$UA" https://www.sicom.gov.co/ -o sicom.html
+          python3 - <<'PY'
+          import re
+          h=open('sicom.html',encoding='utf-8',errors='replace').read()
+          for m in re.finditer(r'Gasolina Motor Corriente|GNCV|ACPM|Diesel|Precio', h):
+              s=h[max(0,m.start()-200):m.end()+700]
+              s=re.sub(r'\s+',' ',s)
+              print('---',m.group(0)); print(s[:900])
+          PY
+          for u in 'https://www.carulla.com/api/catalog_system/pub/products/search?fq=productId:103886688' 'https://www.jumbocolombia.com/api/catalog_system/pub/products/search?ft=leche%20entera%20alqueria&_from=0&_to=2' 'https://www.olimpica.com/api/catalog_system/pub/products/search?ft=huevos%20aa&_from=0&_to=2'; do
+            echo "=== $u"
+            curl -sS -L -m 30 -A "$UA" "$u" | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          for p in d:
+            it=p["items"][0]; o=it["sellers"][0]["commertialOffer"]
+            print(p["productId"],p["productName"],"|",p.get("link"),"| Price",o.get("Price"),"List",o.get("ListPrice"),"Avail",o.get("IsAvailable"),o.get("AvailableQuantity"),"| unit",it.get("measurementUnit"),it.get("unitMultiplier"),"| img",it["images"][0]["imageUrl"][:90])
+          '
+          done
