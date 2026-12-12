@@ -48,6 +48,16 @@ Para no dar falsas alarmas:
   - Si bajan varios a la vez, todo va en un solo aviso.
 - **Qué guarda**: solo cuando el precio cambia. Así no se llena de versiones el repo de datos.
 
+## Mis apps
+
+La pestaña **Mis apps** muestra si tus apps de GitHub Pages están en línea. El revisor también las mira en cada ronda:
+
+- **Páginas**: cada 5 minutos abre cada app. Si no responde dos rondas seguidas (unos 10 minutos), te avisa «Se cayó …», y «Volvió …» cuando responde de nuevo.
+- **GitHub Actions**: cada 30 minutos mira las Actions de cada repo. Te avisa si una falla, o si una programada (como la del Periódico) deja de correr a su hora. GitHub apaga los horarios de los repos sin actividad en 60 días.
+- **Cuáles**: Inicio, Finanzas, Semestre, Gym, Biblioteca, Notas, Vigía, Viaje, Paideia y Periódico. La lista se cambia en Ajustes → Mis apps.
+- **Repos privados**: las Actions de los repos públicos se ven solas. Para ver las de los privados, crea en `vigia-app` el secreto opcional `VIGIA_MONITOR_TOKEN`: un token *fine-grained* con **Actions: Read-only** sobre esos repos. El mismo token del Semáforo sirve.
+- El estado va cifrado en `vigia-datos` (registro `misapps/estado`). Inicio lo muestra en su tarjeta «Mis apps».
+
 ## Límites de esta versión
 
 - Las páginas que cargan su contenido con JavaScript o que piden iniciar sesión todavía no se pueden leer.
@@ -55,9 +65,13 @@ Para no dar falsas alarmas:
 
 ## Privacidad
 
-El registro de cada ejecución de Actions es público, así que el revisor solo escribe cuántas páginas revisó: nunca los enlaces ni lo que encontró. Los secretos solo los usa el revisor.
+El registro de cada ejecución de Actions es público, así que el revisor solo escribe cuántas páginas y apps revisó: nunca los enlaces ni lo que encontró. Los secretos solo los usa el revisor.
 
 ## Versiones
+
+- **0.4.0**: Mis apps.
+  - Avisa si se cae una de tus apps o si falla o se atrasa una de sus GitHub Actions.
+  - Pestaña Mis apps y su sección en Ajustes.
 
 - **0.3.0**:
   - Buscalibre pasa a la Estación del PC, porque bloquea a GitHub.

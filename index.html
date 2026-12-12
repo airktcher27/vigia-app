@@ -59,6 +59,7 @@
     <nav class="pestanas-vista" id="pestanas" aria-label="Secciones">
       <button type="button" data-vista="paginas">Páginas</button>
       <button type="button" data-vista="precios">Precios <span class="insignia oculto" id="insignia-precios"></span></button>
+      <button type="button" data-vista="apps">Mis apps <span class="insignia oculto" id="insignia-apps"></span></button>
     </nav>
 
     <section id="vista-paginas">
@@ -89,6 +90,15 @@
           </select></label>
       </div>
       <div id="lista-precios" class="lista-precios"></div>
+    </section>
+
+    <section id="vista-apps" class="oculto">
+      <div class="cabeza-lista">
+        <h1>Mis apps</h1>
+      </div>
+      <p class="resumen-precios" id="resumen-apps"></p>
+      <div id="lista-apps" class="lista-vigias"></div>
+      <p class="ayuda">Cada 5 minutos reviso que cada página responda; si falla dos veces seguidas, te aviso. Cada 30 minutos miro sus GitHub Actions: te aviso si una falla o si una programada deja de correr a su hora.</p>
     </section>
   </main>
 
@@ -211,6 +221,15 @@
             <button type="button" class="boton" id="boton-probar-aviso">Enviar aviso de prueba</button>
           </div>
           <p class="info-sync" id="info-ntfy"></p>
+        </form>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Mis apps</h3>
+        <form id="form-misapps">
+          <label class="casilla"><input type="checkbox" name="activo"> Revisar que mis apps respondan y que sus Actions no fallen</label>
+          <label class="campo"><span>Una por línea: carpeta del repo y nombre, separados por una coma</span>
+            <textarea name="lista" rows="8" spellcheck="false" autocapitalize="off"></textarea></label>
+          <p class="ayuda">Se revisan en https://tu-usuario.github.io/&lt;carpeta&gt;/. Las Actions de los repos públicos se ven solas; para los privados, crea el secreto <code>VIGIA_MONITOR_TOKEN</code> (un token fine-grained con Actions: Read-only) en vigia-app.</p>
         </form>
       </div>
       <div class="ajustes-seccion">

@@ -3,6 +3,7 @@
 import { crearDocumento, ESTADOS } from "./comun/documento.js";
 import { aRegistros, desdeRegistros } from "./registros.js";
 import { describirRegla, nombreDe, opciones, REGLAS, formatoPrecio, aplicarPrecio, esSoloPC } from "./motor.js";
+import { APPS_POR_DEFECTO, listaDeApps } from "./misapps.js";
 import { VERSION, $, $$, nuevoId, clonar, escapar, preferencia, guardarPreferencia, temaAleatorio, hace, cuando, dominio } from "./nucleo.js";
 
 // Estilos del sistema de diseño "Apps de Mateo" (los colores están en css/temas.css).
@@ -29,7 +30,7 @@ function estiloCompartido() {
 }
 
 const AJUSTES = () => ({ ntfyServidor: "https://ntfy.sh", ntfyTema: "", ntfyToken: "", repoApp: "vigia-app" });
-const datosIniciales = () => ({ ajustes: AJUSTES(), vigias: [], estados: {}, revisor: null });
+const datosIniciales = () => ({ ajustes: AJUSTES(), vigias: [], estados: {}, revisor: null, misapps: null });
 
 function normalizarDatos(d) {
   if (!d || typeof d !== "object") return datosIniciales();
@@ -44,6 +45,7 @@ function normalizarDatos(d) {
   }
   d.estados = d.estados && typeof d.estados === "object" ? d.estados : {};
   d.revisor ??= null;
+  d.misapps ??= null;
   return d;
 }
 
@@ -79,6 +81,7 @@ function guardar(estadosNuevos = {}) {
   for (const [id, e] of Object.entries({ ...(ultimo.estados || {}), ...estadosNuevos })) if (ids.has(id)) estados[id] = e;
   datos.estados = clonar(estados);
   datos.revisor = ultimo.revisor ? clonar(ultimo.revisor) : null;
+  datos.misapps = ultimo.misapps ? clonar(ultimo.misapps) : null;
   sync.guardar(clonar(datos));
 }
 
@@ -224,15 +227,21 @@ function pintar() {
   pintarVista();
   pintarLista();
   pintarPrecios();
+  pintarMisApps();
   if ($("#dialogo-detalle").open) pintarDetalle();
 }
 
 // ---------- pestañas: Páginas / Precios ----------
-let vista = location.hash === "#precios" ? "precios" : preferencia("vista", "paginas");
+const VISTAS = ["paginas", "precios", "apps"];
+let vista = location.hash === "#precios" ? "precios" : location.hash === "#apps" ? "apps" : preferencia("vista", "paginas");
+if (!VISTAS.includes(vista)) vista = "paginas";
 function pintarVista() {
   for (const b of $$("#pestanas [data-vista]")) b.setAttribute("aria-pressed", String(b.dataset.vista === vista));
-  $("#vista-paginas").classList.toggle("oculto", vista !== "paginas");
-  $("#vista-precios").classList.toggle("oculto", vista !== "precios");
+  for (const v of VISTAS) $(`#vista-${v}`).classList.toggle("oculto", vista !== v);
+  const caidas = problemasMisApps().length;
+  const insApps = $("#insignia-apps");
+  insApps.textContent = caidas;
+  insApps.classList.toggle("oculto", !caidas);
   const nuevos = datos.vigias.filter((v) => v.regla === REGLAS.precio && hayNovedad(v)).length;
   const ins = $("#insignia-precios");
   ins.textContent = nuevos;
@@ -243,7 +252,7 @@ $("#pestanas").addEventListener("click", (e) => {
   if (!b) return;
   vista = b.dataset.vista;
   guardarPreferencia("vista", vista);
-  if (location.hash === "#precios") history.replaceState(null, "", location.pathname + location.search);
+  if (location.hash === "#precios" || location.hash === "#apps") history.replaceState(null, "", location.pathname + location.search);
   pintarVista();
 });
 
@@ -328,6 +337,89 @@ function pintarLista() {
     </button>`;
   }).join("");
 }
+
+
+// ---------- Mis apps (las revisa el revisor en cada ronda) ----------
+function problemasMisApps() {
+  const m = datos.misapps;
+  if (!m || datos.ajustes.misAppsActivo === false) return [];
+  const out = [];
+  for (const a of Object.values(m.apps || {})) if (a.fallos >= 2) out.push(a.nombre);
+  for (const r of Object.values(m.acciones || {})) for (const w of r.workflows || []) if (["failure", "timed_out", "startup_failure"].includes(w.conclusion) || w.atrasado) out.push(w.nombre);
+  return out;
+}
+
+function pintarMisApps() {
+  const caja = $("#lista-apps");
+  const m = datos.misapps;
+  const lista = listaDeApps(datos.ajustes);
+  if (datos.ajustes.misAppsActivo === false) {
+    caja.innerHTML = `<div class="vacio-grande"><p><b>Mis apps está en pausa.</b></p><p>Actívalo en Ajustes → Mis apps.</p></div>`;
+    $("#resumen-apps").textContent = "";
+    return;
+  }
+  if (!m) {
+    caja.innerHTML = `<div class="vacio-grande"><p><b>Aún no hay revisión.</b></p><p>El revisor mira tus ${lista.length} apps en su próxima ronda (cada 5 minutos).</p></div>`;
+    $("#resumen-apps").textContent = "";
+    return;
+  }
+  const owner = configGithub()?.owner || "";
+  const caidas = lista.filter((a) => (m.apps?.[a.carpeta]?.fallos || 0) >= 2).length;
+  $("#resumen-apps").textContent = (caidas ? `${caidas} sin responder` : "Todas responden") + (m.revisadaEn ? ` · revisadas ${hace(Math.max(m.revisadaEn, rondas.ultimaOk || 0))}` : "");
+  caja.innerHTML = lista.map((a) => {
+    const e = m.apps?.[a.carpeta];
+    const acc = m.acciones?.[a.carpeta];
+    let clase = "espera", texto = "Esperando revisión";
+    if (e) {
+      if (e.ok) { clase = "bien"; texto = "En línea"; }
+      else if (e.fallos >= 2) { clase = "alerta"; texto = "Caída"; }
+      else { clase = "espera"; texto = "No respondió, reviso otra vez"; }
+    }
+    const malos = (acc?.workflows || []).filter((w) => ["failure", "timed_out", "startup_failure"].includes(w.conclusion) || w.atrasado);
+    if (e?.ok && malos.length) { clase = "alerta"; texto = "Revisa sus Actions"; }
+    const filasAcc = !acc ? "" : !acc.acceso
+      ? `<span class="tv-pie">Sus Actions no se ven: es privado (agrega el secreto VIGIA_MONITOR_TOKEN para verlas).</span>`
+      : (acc.workflows || []).map((w) => {
+          const mal = ["failure", "timed_out", "startup_failure"].includes(w.conclusion);
+          const estadoW = mal ? "falló" : w.atrasado ? "atrasado" : w.conclusion === "success" ? "bien" : w.conclusion || "—";
+          return `<span class="tv-regla">${mal || w.atrasado ? "⚠︎ " : ""}${escapar(w.nombre)}: ${escapar(estadoW)} <span class="sutil">· ${escapar(hace(w.t))}</span>${w.url && (mal || w.atrasado) ? ` · <a href="${escapar(w.url)}" target="_blank" rel="noopener">ver</a>` : ""}</span>`;
+        }).join("");
+    const url = owner ? `https://${owner.toLowerCase()}.github.io/${a.carpeta}/` : "";
+    return `<div class="tarjeta-vigia" data-clase="${clase}">
+      <span class="tv-cabeza">
+        <span class="tv-nombre">${escapar(a.nombre)}</span>
+        <span class="pildora" data-clase="${clase}">${escapar(texto)}</span>
+      </span>
+      <span class="tv-dominio">${url ? `<a href="${escapar(url)}" target="_blank" rel="noopener">${escapar(a.carpeta)}</a>` : escapar(a.carpeta)}${e?.caidaDesde ? ` · caída ${escapar(hace(e.caidaDesde))}` : ""}${e && !e.ok && e.status ? ` · error ${e.status}` : ""}</span>
+      ${filasAcc}
+    </div>`;
+  }).join("");
+}
+
+// --- ajustes: Mis apps ---
+function pintarAjustesMisApps() {
+  const f = $("#form-misapps");
+  f.activo.checked = datos.ajustes.misAppsActivo !== false;
+  const lista = Array.isArray(datos.ajustes.misApps) && datos.ajustes.misApps.length ? datos.ajustes.misApps : APPS_POR_DEFECTO;
+  f.lista.value = lista.filter((a) => a.activo !== false).map((a) => `${a.carpeta}, ${a.nombre}`).join("\n");
+}
+let temporizadorApps;
+$("#form-misapps").addEventListener("input", () => {
+  clearTimeout(temporizadorApps);
+  temporizadorApps = setTimeout(() => {
+    const f = $("#form-misapps");
+    datos.ajustes.misAppsActivo = f.activo.checked;
+    datos.ajustes.misApps = f.lista.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [carpeta, ...resto] = l.split(",");
+      const c = carpeta.trim();
+      return { carpeta: c, nombre: resto.join(",").trim() || c.replace(/-app$/, "") };
+    });
+    guardar();
+    pintarMisApps();
+    pintarVista();
+  }, 700);
+});
+$("#form-misapps").addEventListener("submit", (e) => e.preventDefault());
 
 // ---------- detalle ----------
 let detalleId = null;
@@ -901,6 +993,7 @@ async function abrirAjustes() {
   $("#version").textContent = VERSION;
   pintarAjustesApariencia();
   pintarAjustesNtfy();
+  pintarAjustesMisApps();
   pintarAjustesRevisor();
   pintarAjustesSync();
   if (!$("#dialogo-ajustes").open) $("#dialogo-ajustes").showModal();

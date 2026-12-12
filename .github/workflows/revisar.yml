@@ -3,6 +3,8 @@
 # Necesita dos secretos del repositorio (Settings → Secrets and variables → Actions):
 #   VIGIA_TOKEN  el token de la app (Contents: Read and write sobre vigia-datos)
 #   VIGIA_CLAVE  tu contraseña de cifrado de Vigía
+# Opcional, para que «Mis apps» también vea las Actions de tus repos privados:
+#   VIGIA_MONITOR_TOKEN  token fine-grained de solo lectura (Actions: Read-only) sobre esos repos
 name: Revisar páginas
 
 on:
@@ -44,6 +46,8 @@ jobs:
           VIGIA_CLAVE: ${{ secrets.VIGIA_CLAVE }}
           VIGIA_DATOS: ${{ github.repository_owner }}/vigia-datos
           VIGIA_PEDIDO: ${{ inputs.pedido }}
+          VIGIA_MONITOR_TOKEN: ${{ secrets.VIGIA_MONITOR_TOKEN }}
+          GH_LECTURA: ${{ github.token }}
       # GitHub apaga los horarios de los repos públicos tras 60 días sin actividad.
       # Una vez al día se vuelve a activar para que nunca se detenga.
       - name: Mantener el horario activo

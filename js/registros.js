@@ -3,6 +3,7 @@
 //   vigias/<id>       cada página que vigilas                  → los escribe la app
 //   estado/<id>       lo que encontró el revisor en cada una   → los escribe el revisor
 //   revisor/ultimo    el último "Revisar ahora" atendido       → lo escribe el revisor
+//   misapps/estado    si tus apps responden y sus Actions      → lo escribe el revisor
 // Al estar separados, la app y el revisor nunca se pisan.
 
 export function aRegistros(d) {
@@ -11,6 +12,7 @@ export function aRegistros(d) {
     ...d.vigias.map((v, i) => ({ col: "vigias", ...v, orden: i })),
     ...Object.entries(d.estados || {}).map(([id, e]) => ({ col: "estado", id, ...e })),
     ...(d.revisor ? [{ col: "revisor", id: "ultimo", ...d.revisor }] : []),
+    ...(d.misapps ? [{ col: "misapps", id: "estado", ...d.misapps }] : []),
   ];
 }
 
@@ -31,5 +33,6 @@ export function desdeRegistros(regs) {
   const estados = {};
   for (const r of regs.filter((x) => x.col === "estado")) estados[r.id] = sin(r);
   const rev = regs.find((r) => r.col === "revisor" && r.id === "ultimo");
-  return { ajustes: aj ? sin(aj) : {}, vigias, estados, revisor: rev ? sin(rev) : null };
+  const ma = regs.find((r) => r.col === "misapps" && r.id === "estado");
+  return { ajustes: aj ? sin(aj) : {}, vigias, estados, revisor: rev ? sin(rev) : null, misapps: ma ? sin(ma) : null };
 }

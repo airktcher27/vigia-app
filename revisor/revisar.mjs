@@ -11,8 +11,9 @@ import { runSync, CAP_GZ } from "../js/comun/sync.js";
 import { estable } from "../js/comun/documento.js";
 import { pathToFileURL } from "node:url";
 import { evaluar, evaluarPrecio, tocaPrecio, esSoloPC, nombreDe } from "../js/motor.js";
+import { revisarMisApps } from "../js/misapps.js";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 const AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Vigia/0.1";
 const MAX_BYTES = 6 * 1024 * 1024;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -118,7 +119,7 @@ const sinMeta = (r) => {
 };
 
 // Revisa todas las vigías activas. Separado de la red de GitHub para poder probarlo.
-export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = fetch, pedido = "", pausaConfirmar = 20000, pausaReintento = 5000, pausaPrecios = 800, urlApp = "", log = () => {} }) {
+export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = fetch, pedido = "", pausaConfirmar = 20000, pausaReintento = 5000, pausaPrecios = 800, urlApp = "", owner = "", tokensLectura = [], repoApp = "vigia-app", log = () => {} }) {
   const vivos = (await store.getAllRecords()).filter((r) => !r.deleted);
   const ajustes = vivos.find((r) => r.col === "ajustes" && r.id === "general") || {};
   const vigias = vivos.filter((r) => r.col === "vigias");
@@ -199,6 +200,16 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
     if (!previo || estable(estado) !== estable(previo)) cambios.push(marca({ col: "estado", id, ...estado }));
   }
 
+  // Mis apps: que tus páginas respondan y sus Actions no fallen.
+  let appsRevisadas = 0;
+  if (owner) {
+    const regPrevio = vivos.find((r) => r.col === "misapps" && r.id === "estado");
+    const m = await revisarMisApps({ ajustes, previo: sinMeta(regPrevio), owner, ahora: ahora(), fetchFn, traer, avisar, tokens: tokensLectura, repoPropio: repoApp, pausaReintento });
+    avisos += m.avisos;
+    appsRevisadas = m.revisadas;
+    if (m.cambio) cambios.push(marca({ col: "misapps", id: "estado", ...m.estado }));
+  }
+
   // Estados de vigías que ya no existen.
   const ids = new Set(vigias.map((v) => v.id));
   for (const id of estados.keys()) if (!ids.has(id)) cambios.push(marca({ col: "estado", id, deleted: true }));
@@ -215,7 +226,7 @@ export async function revisarTodo({ store, ahora = () => Date.now(), fetchFn = f
   // Lápidas: el registro borrado conserva solo lo mínimo.
   for (const c of cambios) if (c.deleted) for (const k of Object.keys(c)) if (!["col", "id", "updatedAt", "dev", "deleted"].includes(k)) delete c[k];
 
-  log(`Revisadas: ${revisadas} · cambios guardados: ${cambios.filter((c) => c.col === "estado").length} · avisos: ${avisos}`);
+  log(`Revisadas: ${revisadas} · apps: ${appsRevisadas} · cambios guardados: ${cambios.filter((c) => c.col === "estado" || c.col === "misapps").length} · avisos: ${avisos}`);
   return { cambios, revisadas, avisos };
 }
 
@@ -246,7 +257,8 @@ export async function principal(env = process.env) {
   const [owner, repo] = (env.VIGIA_DATOS || "").split("/");
   const gh = createGithub({ owner, repo: repo || "vigia-datos", branch: "main", path: "datos.enc.json", token, fetchFn: fetch });
   const urlApp = owner ? `https://${owner.toLowerCase()}.github.io/${env.VIGIA_REPO_APP || "vigia-app"}/` : "";
-  await ejecutar({ gh, clave, pedido: env.VIGIA_PEDIDO || "", urlApp, log: (m) => console.log(m) });
+  const tokensLectura = [env.VIGIA_MONITOR_TOKEN, env.GH_LECTURA].filter(Boolean);
+  await ejecutar({ gh, clave, pedido: env.VIGIA_PEDIDO || "", urlApp, owner, tokensLectura, repoApp: env.VIGIA_REPO_APP || "vigia-app", log: (m) => console.log(m) });
   return 0;
 }
 
