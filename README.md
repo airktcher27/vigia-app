@@ -114,6 +114,10 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.5.2**: libros sin precio a la vista.
+  - Si la página de un libro de Buscalibre deja de mostrar el precio (casi siempre porque se agotó), ahora sale «Sin precio» en la lista y en el detalle, con la fecha. Antes se escondía y parecía que no se revisaba.
+  - Arriba de Precios: cuántos están sin precio y cuándo fue el último cambio de Buscalibre.
+
 - **0.5.1**: otro arreglo de los avisos de atraso de Mis apps.
   - Ya no avisa por error cuando a un workflow se le acaba de poner horario (como «Publicar web» de Paideia, que lo recibió el 12 de diciembre): espera a su primera hora.
   - Si GitHub no responde sobre las corridas por horario, no adivina un atraso.

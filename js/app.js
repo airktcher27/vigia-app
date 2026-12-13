@@ -532,6 +532,9 @@ let filtroPrecios = preferencia("filtroPrecios", "todos");
 let ordenPrecios = preferencia("ordenPrecios", "reciente");
 
 const cambioPct = (e) => (e?.inicial && e?.precio != null ? Math.round(((e.precio - e.inicial) / e.inicial) * 100) : 0);
+// Sin precio en la página: para Buscalibre lo anota la Estación (suele ser que el libro se agotó).
+// El 403 que dejó el revisor antes de pasar Buscalibre a la Estación no cuenta.
+const sinPrecio = (v, e) => !!e?.error && !(esSoloPC(v, e) && /\(403\)/.test(e.error));
 const ultimaBaja = (e) => e?.eventos?.find((x) => x.tipo === "cumple")?.t || 0;
 
 // Línea escalonada del historial de precios (hasta hoy).
@@ -565,11 +568,11 @@ function filaPrecio(v) {
   let precio;
   if (!v.activo) precio = `<span class="sutil">En pausa</span>`;
   else if (e?.precio != null) precio = `<b>${escapar(formatoPrecio(e.precio, e.moneda))}</b>${c ? `<span class="fp-cambio ${c < 0 ? "baja" : "sube"}">${c < 0 ? "▼" : "▲"} ${Math.abs(c)} %</span>` : ""}`;
-  else if (e?.error && !esSoloPC(v, e)) precio = `<span class="texto-alerta">Sin precio</span>`;
+  else if (sinPrecio(v, e)) precio = `<span class="texto-alerta">Sin precio</span>`;
   else precio = `<span class="sutil">Pendiente</span>`;
   const meta = [
     v.grupo ? GRUPOS[v.grupo] : dominio(v.url),
-    e?.disponible === false ? `<span class="texto-alerta">agotado</span>` : "",
+    e?.disponible === false ? `<span class="texto-alerta">agotado</span>` : sinPrecio(v, e) && e?.precio != null ? `<span class="texto-alerta">sin precio en la página${e.errorDesde ? ` desde ${escapar(cuando(e.errorDesde))}` : ""}</span>` : "",
     e?.minimo && e.precio > e.minimo ? `mínimo <span class="sin-corte">${escapar(formatoPrecio(e.minimo, e.moneda))}</span>` : e?.minimo && e.historial?.length > 1 ? "en su mínimo" : "",
     v.objetivo ? `objetivo <span class="sin-corte">${escapar(formatoPrecio(v.objetivo, e?.moneda))}</span>` : "",
   ].filter(Boolean).join(" · ");
@@ -596,11 +599,16 @@ function pintarPrecios() {
   const carrito = todos.filter((v) => v.grupo === "carrito" && datos.estados[v.id]?.precio != null);
   const semana = Date.now() - 7 * 864e5;
   const bajaron = todos.filter((v) => ultimaBaja(datos.estados[v.id]) > semana).length;
+  const activos = todos.filter((v) => v.activo !== false);
+  const sinPrecioN = activos.filter((v) => sinPrecio(v, datos.estados[v.id])).length;
+  const ultimoPC = Math.max(0, ...activos.filter((v) => esSoloPC(v, datos.estados[v.id])).map((v) => datos.estados[v.id]?.eventos?.[0]?.t || 0));
   $("#resumen-precios").innerHTML = todos.length
     ? [
         `${todos.length} ${todos.length === 1 ? "producto" : "productos"} · ${todos.some((v) => esSoloPC(v, datos.estados[v.id])) ? "Buscalibre lo revisa la Estación en tu PC" : "se revisan cada ~2 horas"}`,
         carrito.length ? `tu carrito suma <b>${escapar(formatoPrecio(carrito.reduce((s, v) => s + datos.estados[v.id].precio, 0)))}</b>` : "",
         bajaron ? `<b>${bajaron}</b> bajaron esta semana` : "",
+        sinPrecioN ? `<span class="texto-alerta"><b>${sinPrecioN}</b> sin precio en la página</span>` : "",
+        ultimoPC ? `último cambio de Buscalibre ${escapar(hace(ultimoPC))}` : "",
       ].filter(Boolean).join(" · ")
     : "";
 
@@ -663,7 +671,7 @@ function pintarDetallePrecio(v) {
   const f = (p) => formatoPrecio(p, e?.moneda);
   const c = cambioPct(e);
   const nombre = v.nombre || e?.nombreProducto || nombreDe(v);
-  const pildora = !v.activo ? ["pausada", "En pausa"] : e?.error && !esSoloPC(v, e) ? ["alerta", "Sin precio"] : e?.disponible === false ? ["alerta", "Agotado"]
+  const pildora = !v.activo ? ["pausada", "En pausa"] : sinPrecio(v, e) ? ["alerta", "Sin precio"] : e?.disponible === false ? ["alerta", "Agotado"]
     : !e?.precio ? ["espera", "Pendiente"] : c < 0 ? ["cumple", `▼ ${Math.abs(c)} %`] : c > 0 ? ["espera", `▲ ${c} %`] : ["bien", "Igual"];
   const eventos = e?.eventos || [];
   $("#detalle").innerHTML = `
@@ -686,7 +694,8 @@ function pintarDetallePrecio(v) {
       </div>
     </div>
     ${graficaGrande(e)}
-    <p class="sutil detalle-revisada">Siguiendo desde ${escapar(cuando(e.desde))} · ${esSoloPC(v, e) ? "esta tienda bloquea a GitHub, así que lo revisa la Estación en tu PC cada ~2 horas (con el PC prendido) y cada vez que tocas el favorito en tu carro" : "se revisa cada ~2 horas"}.</p>` : `<p class="sutil detalle-revisada">${e?.error && !esSoloPC(v, e) ? `<span class="texto-alerta">${escapar(e.error)}</span>` : esSoloPC(v, e) ? "Aún no tengo el precio. Lo trae la Estación en tu PC, o toca el favorito «Vigía · importar» en tu carro." : "Aún no tengo el precio: el revisor lo trae en los próximos minutos."}</p>`}
+    <p class="sutil detalle-revisada">Siguiendo desde ${escapar(cuando(e.desde))} · ${esSoloPC(v, e) ? "esta tienda bloquea a GitHub, así que lo revisa la Estación en tu PC cada ~2 horas (con el PC prendido) y cada vez que tocas el favorito en tu carro" : "se revisa cada ~2 horas"}.</p>
+    ${sinPrecio(v, e) ? `<p class="detalle-revisada"><span class="texto-alerta">${e.errorDesde ? `Desde ${escapar(cuando(e.errorDesde))} la` : "La"} página no muestra el precio.</span> ${esSoloPC(v, e) ? "Casi siempre es que el libro se agotó («Sin Stock») y Buscalibre lo esconde. " : ""}El de arriba es el último precio que vi. Ábrela para mirar; cuando vuelva a tener precio, lo anoto solo.</p>` : ""}` : `<p class="sutil detalle-revisada">${sinPrecio(v, e) ? `<span class="texto-alerta">${escapar(e.error)}</span>` : esSoloPC(v, e) ? "Aún no tengo el precio. Lo trae la Estación en tu PC, o toca el favorito «Vigía · importar» en tu carro." : "Aún no tengo el precio: el revisor lo trae en los próximos minutos."}</p>`}
     <label class="campo campo-objetivo"><span>Precio objetivo <span class="sutil">(te aviso con prioridad máxima si llega)</span></span>
       <input type="number" id="objetivo-detalle" min="0" step="any" inputmode="numeric" value="${v.objetivo || ""}" placeholder="Sin objetivo"></label>
     <h3>Historial</h3>
