@@ -20,53 +20,61 @@
         panel: "family=Space+Grotesk:wght@400;500;600;700&family=DotGothic16",
         gatitos: "family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800",
         tinta: "family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;600;700;800",
+        sobrio: "",
       };
       const a = JSON.parse(localStorage.getItem("vigia:apariencia") || "{}");
       const raiz = document.documentElement;
       const pedido = a.estilo || localStorage.getItem("apps:estilo");
-      const estilo = FUENTES[pedido] ? pedido : "sereno";
+      // Sobrio no pide fuentes a Google: las trae css/fuentes-sobrio.css.
+      const estilo = Object.prototype.hasOwnProperty.call(FUENTES, pedido) ? pedido : "sereno";
       const modo = a.tema === "claro" || a.tema === "oscuro" || a.tema === "negro" ? a.tema
         : (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro");
       raiz.dataset.estilo = estilo;
       raiz.dataset.modo = modo;
       raiz.dataset.tema = modo === "claro" ? "claro" : "oscuro";
-      document.getElementById("fuentes-estilo").href = "https://fonts.googleapis.com/css2?" + FUENTES[estilo] + "&display=swap";
+      const enlace = document.getElementById("fuentes-estilo");
+      if (FUENTES[estilo]) enlace.href = "https://fonts.googleapis.com/css2?" + FUENTES[estilo] + "&display=swap";
+      else enlace.removeAttribute("href");
       if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
     } catch {}
   </script>
-  <link rel="stylesheet" href="css/temas.css?v=0.5.0">
-  <link rel="stylesheet" href="css/estilos.css?v=0.5.0">
-  <link rel="stylesheet" href="css/gatitos.css?v=0.5.0">
+  <script src="js/apariencia.js?v=0.6.0"></script>
+  <link rel="stylesheet" href="css/temas.css?v=0.6.0">
+  <link rel="stylesheet" href="css/fuentes-sobrio.css?v=0.6.0">
+  <link rel="stylesheet" href="css/movimiento.css?v=0.6.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.6.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.6.0">
+  <script src="js/movimiento.js?v=0.6.0" defer></script>
 </head>
 <body>
-  <header class="barra">
+  <header class="barra mv-vt-cabecera">
     <div class="marca">
       <span class="marca-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span>
       <span class="marca-texto">Vigía</span>
     </div>
     <div class="espaciador"></div>
-    <button id="boton-sync" class="boton fantasma estado-sync" data-estado="sin-configurar" title="Sincronización">
+    <button id="boton-sync" class="boton mv-presiona fantasma estado-sync" data-estado="sin-configurar" title="Sincronización">
       <span class="punto"></span><span class="texto">Sin conectar</span>
     </button>
-    <button id="boton-ajustes" class="boton boton-icono" title="Ajustes" aria-label="Ajustes">⚙︎</button>
+    <button id="boton-ajustes" class="boton mv-presiona boton-icono" title="Ajustes" aria-label="Ajustes">⚙︎</button>
   </header>
 
   <main>
     <div id="avisos"></div>
 
-    <section id="revisor" class="revisor" aria-live="polite"></section>
+    <section id="revisor" class="revisor mv-entra" style="--i:0" aria-live="polite"></section>
 
-    <nav class="pestanas-vista" id="pestanas" aria-label="Secciones">
-      <button type="button" data-vista="paginas">Páginas</button>
-      <button type="button" data-vista="precios">Precios <span class="insignia oculto" id="insignia-precios"></span></button>
-      <button type="button" data-vista="indicadores">Indicadores</button>
-      <button type="button" data-vista="apps">Mis apps <span class="insignia oculto" id="insignia-apps"></span></button>
+    <nav class="pestanas-vista mv-vt-barra mv-entra" style="--i:1" id="pestanas" aria-label="Secciones">
+      <button type="button" class="mv-presiona" data-vista="paginas">Páginas</button>
+      <button type="button" class="mv-presiona" data-vista="precios">Precios <span class="insignia oculto" id="insignia-precios"></span></button>
+      <button type="button" class="mv-presiona" data-vista="indicadores">Indicadores</button>
+      <button type="button" class="mv-presiona" data-vista="apps">Mis apps <span class="insignia oculto" id="insignia-apps"></span></button>
     </nav>
 
     <section id="vista-paginas">
       <div class="cabeza-lista">
         <h1>Lo que vigilo</h1>
-        <button type="button" class="boton primario" id="boton-nueva">+ Vigilar una página</button>
+        <button type="button" class="boton mv-presiona primario" id="boton-nueva">+ Vigilar una página</button>
       </div>
       <div id="lista" class="lista-vigias"></div>
     </section>
@@ -75,8 +83,8 @@
       <div class="cabeza-lista">
         <h1>Precios</h1>
         <div class="botones-fila">
-          <button type="button" class="boton" id="boton-importar">Importar de Buscalibre</button>
-          <button type="button" class="boton primario" id="boton-nuevo-precio">+ Seguir un precio</button>
+          <button type="button" class="boton mv-presiona" id="boton-importar">Importar de Buscalibre</button>
+          <button type="button" class="boton mv-presiona primario" id="boton-nuevo-precio">+ Seguir un precio</button>
         </div>
       </div>
       <p class="resumen-precios" id="resumen-precios"></p>
@@ -96,7 +104,7 @@
     <section id="vista-indicadores" class="oculto">
       <div class="cabeza-lista">
         <h1>Indicadores</h1>
-        <button type="button" class="boton" id="boton-actualizar-ind">Actualizar ahora</button>
+        <button type="button" class="boton mv-presiona" id="boton-actualizar-ind">Actualizar ahora</button>
       </div>
       <p class="resumen-precios" id="indicadores-info"></p>
       <div id="indicadores-cuerpo"></div>
@@ -112,8 +120,10 @@
     </section>
   </main>
 
+  <button class="mv-arriba" type="button" aria-label="Volver arriba">↑</button>
+
   <!-- Vigía: crear / editar -->
-  <dialog id="dialogo-vigia">
+  <dialog id="dialogo-vigia" class="mv-dialogo">
     <form method="dialog" id="form-vigia">
       <div class="dialogo-cuerpo">
         <h2 id="titulo-vigia">Vigilar una página</h2>
@@ -152,40 +162,40 @@
         <p class="error-form" id="error-vigia"></p>
       </div>
       <div class="dialogo-pie">
-        <button type="button" class="boton" data-cerrar>Cancelar</button>
-        <button type="submit" class="boton primario" value="ok">Guardar</button>
+        <button type="button" class="boton mv-presiona" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton mv-presiona primario" value="ok">Guardar</button>
       </div>
     </form>
   </dialog>
 
   <!-- Detalle de una vigía -->
-  <dialog id="dialogo-detalle" class="dialogo-ancho">
+  <dialog id="dialogo-detalle" class="dialogo-ancho mv-dialogo">
     <div class="dialogo-cuerpo" id="detalle"></div>
     <div class="dialogo-pie">
-      <button type="button" class="boton peligro izquierda" id="boton-borrar">Borrar</button>
-      <button type="button" class="boton" id="boton-pausar">Pausar</button>
-      <button type="button" class="boton" id="boton-editar">Editar</button>
-      <button type="button" class="boton primario" data-cerrar>Listo</button>
+      <button type="button" class="boton mv-presiona peligro izquierda" id="boton-borrar">Borrar</button>
+      <button type="button" class="boton mv-presiona" id="boton-pausar">Pausar</button>
+      <button type="button" class="boton mv-presiona" id="boton-editar">Editar</button>
+      <button type="button" class="boton mv-presiona primario" data-cerrar>Listo</button>
     </div>
   </dialog>
 
   <!-- Detalle de un indicador o de un producto de la canasta -->
-  <dialog id="dialogo-indicador" class="dialogo-ancho">
+  <dialog id="dialogo-indicador" class="dialogo-ancho mv-dialogo">
     <div class="dialogo-cuerpo" id="indicador-cuerpo"></div>
-    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
+    <div class="dialogo-pie"><button type="button" class="boton mv-presiona primario" data-cerrar>Listo</button></div>
   </dialog>
 
   <!-- Importar de Buscalibre -->
-  <dialog id="dialogo-importar" class="dialogo-ancho">
+  <dialog id="dialogo-importar" class="dialogo-ancho mv-dialogo">
     <div class="dialogo-cuerpo" id="importar-cuerpo"></div>
     <div class="dialogo-pie">
-      <button type="button" class="boton" data-cerrar>Cancelar</button>
-      <button type="button" class="boton primario" id="boton-importar-ok">Seguir sus precios</button>
+      <button type="button" class="boton mv-presiona" data-cerrar>Cancelar</button>
+      <button type="button" class="boton mv-presiona primario" id="boton-importar-ok">Seguir sus precios</button>
     </div>
   </dialog>
 
   <!-- Botón para traer el carro -->
-  <dialog id="dialogo-marcador" class="dialogo-ancho">
+  <dialog id="dialogo-marcador" class="dialogo-ancho mv-dialogo">
     <div class="dialogo-cuerpo">
       <h2>Importar tu carro de Buscalibre</h2>
       <p>Tu carro solo lo puedes ver tú con tu sesión, así que lo trae un botón que pones en tu barra de favoritos (en el PC):</p>
@@ -197,11 +207,11 @@
       </ol>
       <p class="ayuda">Cuando agregues o quites libros, vuelve a tocarlo: añade los nuevos y te deja dejar de seguir los que ya no están. El botón solo lee los títulos y enlaces de esa página; no toca tu cuenta.</p>
     </div>
-    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
+    <div class="dialogo-pie"><button type="button" class="boton mv-presiona primario" data-cerrar>Listo</button></div>
   </dialog>
 
   <!-- Ajustes -->
-  <dialog id="dialogo-ajustes" class="dialogo-ancho">
+  <dialog id="dialogo-ajustes" class="dialogo-ancho mv-dialogo">
     <div class="dialogo-cuerpo">
       <h2>Ajustes</h2>
       <div class="ajustes-seccion">
@@ -217,13 +227,22 @@
           <button type="button" data-tema="negro">Negro</button>
         </div>
       </div>
+      <div class="ajustes-seccion" id="seccion-tono">
+        <h3>Tono <span class="sutil">(de Sobrio)</span></h3>
+        <div id="opciones-tono"></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Movimiento</h3>
+        <div id="opciones-movimiento"></div>
+        <p class="ap-ayuda">Suave deja solo fundidos. Apagado quita todo el movimiento en todas tus apps de este equipo.</p>
+      </div>
       <div class="ajustes-seccion">
         <h3>Avisos al celular (ntfy)</h3>
         <form id="form-ntfy" class="form-ntfy">
           <div class="fila-campos">
             <label class="campo"><span>Servidor</span><input type="url" name="servidor" placeholder="https://ntfy.sh" autocapitalize="off" spellcheck="false"></label>
             <label class="campo"><span>Tema</span>
-              <span class="con-boton"><input type="text" name="tema" autocapitalize="off" spellcheck="false" autocomplete="off"><button type="button" class="boton" id="boton-copiar-tema" title="Copiar">Copiar</button></span></label>
+              <span class="con-boton"><input type="text" name="tema" autocapitalize="off" spellcheck="false" autocomplete="off"><button type="button" class="boton mv-presiona" id="boton-copiar-tema" title="Copiar">Copiar</button></span></label>
           </div>
           <label class="campo"><span>Token de acceso <span class="sutil">(solo si tu servidor lo pide)</span></span><input type="password" name="token" autocomplete="off" spellcheck="false" placeholder="tk_…"></label>
           <ol class="pasos">
@@ -233,8 +252,8 @@
           </ol>
           <p class="ayuda">El tema funciona como una contraseña: quien lo conozca podría leer tus avisos. Los avisos urgentes usan la prioridad máxima; en los ajustes de notificaciones de ntfy puedes dejar que esa prioridad suene aunque el celular esté en No molestar.</p>
           <div class="botones-fila">
-            <button type="button" class="boton" id="boton-generar-tema">Generar un tema nuevo</button>
-            <button type="button" class="boton" id="boton-probar-aviso">Enviar aviso de prueba</button>
+            <button type="button" class="boton mv-presiona" id="boton-generar-tema">Generar un tema nuevo</button>
+            <button type="button" class="boton mv-presiona" id="boton-probar-aviso">Enviar aviso de prueba</button>
           </div>
           <p class="info-sync" id="info-ntfy"></p>
         </form>
@@ -273,11 +292,11 @@
       </div>
       <p class="ayuda" style="color:var(--texto-3);font-size:12px;margin:0">Vigía · versión <span id="version"></span></p>
     </div>
-    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
+    <div class="dialogo-pie"><button type="button" class="boton mv-presiona primario" data-cerrar>Listo</button></div>
   </dialog>
 
   <!-- Conectar con GitHub -->
-  <dialog id="dialogo-conectar">
+  <dialog id="dialogo-conectar" class="mv-dialogo">
     <form method="dialog" id="form-conectar">
       <div class="dialogo-cuerpo">
         <h2>Conectar con GitHub</h2>
@@ -291,14 +310,14 @@
         <p class="error-form" id="error-conectar"></p>
       </div>
       <div class="dialogo-pie">
-        <button type="button" class="boton" data-cerrar>Cancelar</button>
-        <button type="submit" class="boton primario" value="ok" id="boton-conectar-ok">Conectar</button>
+        <button type="button" class="boton mv-presiona" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton mv-presiona primario" value="ok" id="boton-conectar-ok">Conectar</button>
       </div>
     </form>
   </dialog>
 
   <!-- Contraseña de cifrado -->
-  <dialog id="dialogo-desbloquear">
+  <dialog id="dialogo-desbloquear" class="mv-dialogo">
     <form method="dialog" id="form-desbloquear">
       <div class="dialogo-cuerpo">
         <h2 id="titulo-contrasena">Escribe tu contraseña de cifrado</h2>
@@ -309,12 +328,12 @@
         <p class="error-form" id="error-desbloquear"></p>
       </div>
       <div class="dialogo-pie">
-        <button type="button" class="boton" data-cerrar>Ahora no</button>
-        <button type="submit" class="boton primario" value="ok">Continuar</button>
+        <button type="button" class="boton mv-presiona" data-cerrar>Ahora no</button>
+        <button type="submit" class="boton mv-presiona primario" value="ok">Continuar</button>
       </div>
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=0.5.0"></script>
+  <script type="module" src="js/app.js?v=0.6.0"></script>
 </body>
 </html>

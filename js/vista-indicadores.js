@@ -79,32 +79,40 @@ function mini(puntos, { escalon = false, hastaHoy = false, clase = "" } = {}) {
 }
 
 // ---------- pintar la pestaña ----------
+// Movimiento (base común): se reescribe solo si cambió, para no repetir las animaciones;
+// las primeras tarjetas entran escalonadas al abrir la app y las filas siguientes aparecen al llegar.
+const INICIO = performance.now();
+const claseEntrada = (i) => (i < 8 ? (performance.now() - INICIO < 1500 ? ` mv-entra" style="--i:${i + 2}` : "") : " mv-aparece");
+const cifra = (n, dec = 0) => `<span data-mv-cuenta="${Number(n)}" data-mv-prefijo="$ " data-mv-decimales="${dec}">${escapar(pesos(n, dec))}</span>`;
+
 export function pintarIndicadores() {
   const raiz = $("#indicadores-cuerpo");
   if (!raiz) return;
   pintarCabeza();
   if (raiz.contains(document.activeElement) && document.activeElement.closest("#conversor")) { pintarConversor(); return; }
-  if (estadoCarga === "cargando" && !resumen) { raiz.innerHTML = `<p class="sutil">Cargando…</p>`; return; }
+  if (estadoCarga === "cargando" && !resumen) { raiz._html = null; raiz.innerHTML = `<p class="sutil">Cargando…</p>`; return; }
   if (!resumen) {
+    raiz._html = null;
     raiz.innerHTML = `<div class="vacio-grande">
       <p><b>${estadoCarga === "error" ? "No pude leer los indicadores." : "Todavía no hay indicadores."}</b></p>
       <p>${estadoCarga === "error" ? "Revisa tu conexión e inténtalo de nuevo." : "Los arma el flujo «Indicadores» de GitHub Actions, cuatro veces al día. Puedes pedir la primera vuelta ahora."}</p>
-      <p><button type="button" class="boton primario" data-ind-accion="actualizar">Actualizar ahora</button></p>
+      <p><button type="button" class="boton mv-presiona primario" data-ind-accion="actualizar">Actualizar ahora</button></p>
     </div>`;
     return;
   }
   const s = resumen.series || {};
-  const tarjetas = ORDEN_SERIES.map((id) => tarjetaSerie(id, s[id])).join("");
+  const tarjetas = ORDEN_SERIES.map((id, i) => tarjetaSerie(id, s[id], i)).join("");
   const canasta = resumen.canasta || [];
-  raiz.innerHTML = `
+  const html = `
     <div class="rejilla-ind">${tarjetas}</div>
     ${conversor()}
     <div class="cabeza-lista cabeza-canasta">
       <h2>Canasta de mercado</h2>
       <span class="sutil">${canasta.length ? resumenCanasta(canasta) : ""}</span>
     </div>
-    ${canasta.length ? `<div class="lista-precios">${canasta.map(filaCanasta).join("")}</div>` : `<p class="sutil">La canasta está vacía. Se arma con la lista de <code>indicadores/canasta.json</code>.</p>`}
+    ${canasta.length ? `<div class="lista-precios">${canasta.map((p, i) => filaCanasta(p, i + ORDEN_SERIES.length)).join("")}</div>` : `<p class="sutil">La canasta está vacía. Se arma con la lista de <code>indicadores/canasta.json</code>.</p>`}
     <p class="ayuda pie-ind">Se actualiza cuatro veces al día. Dólar: TRM oficial de la Superfinanciera. Euro y real: TRM por la tasa del Banco Central Europeo. Gasolina y gas: precio promedio nacional que publica SICOM (cambia cada mes). Canasta: precio en línea de cada supermercado, sin domicilio. Tus propios productos (de Jumbo, Olímpica, Carulla y la mayoría de tiendas) los sigues en la pestaña Precios.</p>`;
+  if (raiz._html !== html) { raiz._html = html; raiz.innerHTML = html; }
   pintarConversor();
 }
 
@@ -121,19 +129,19 @@ function pintarCabeza() {
   if (b) { b.disabled = !!actualizando; b.textContent = actualizando ? "Actualizando…" : "Actualizar ahora"; }
 }
 
-function tarjetaSerie(id, r) {
+function tarjetaSerie(id, r, i) {
   const s = SERIES[id];
   if (!r || r.sinDatos) {
-    return `<div class="tarjeta-ind sin-datos"><span class="ti-nombre">${s.emoji} ${escapar(s.nombre)}</span><span class="sutil">Sin datos todavía</span></div>`;
+    return `<div class="tarjeta-ind sin-datos${claseEntrada(i)}"><span class="ti-nombre">${s.emoji} ${escapar(s.nombre)}</span><span class="sutil">Sin datos todavía</span></div>`;
   }
   const escalon = id === "gasolina" || id === "gnv";
   const [fecha, v] = r.ultimo;
   const dia = pct(r.anterior?.[1], v);
   const mes = pct(r.hace30?.[1], v);
   const etiquetaDia = escalon ? "en el último cambio" : "en el día";
-  return `<button type="button" class="tarjeta-ind" data-serie="${id}">
+  return `<button type="button" class="tarjeta-ind mv-vivo${claseEntrada(i)}" data-serie="${id}">
     <span class="ti-nombre">${s.emoji} ${escapar(s.nombre)} <span class="sutil">${escapar(s.corto)}</span></span>
-    <span class="ti-valor">${escapar(valor(id, v))}</span>
+    <span class="ti-valor">${v == null ? escapar(valor(id, v)) : cifra(v, SERIES[id]?.decimales ?? 0)}</span>
     <span class="ti-cambios">
       ${dia != null && r.anterior ? `<span class="fp-cambio ${clasePct(dia)}">${textoPct(dia, 2)}</span> <span class="sutil">${escapar(etiquetaDia)}</span>` : ""}
       ${mes != null && !escalon ? ` <span class="sutil">· 30 días</span> <span class="fp-cambio ${clasePct(mes)}">${textoPct(mes)}</span>` : ""}
@@ -148,10 +156,10 @@ function resumenCanasta(canasta) {
   const total = con.reduce((a, p) => a + p.precio, 0);
   const inicial = con.reduce((a, p) => a + (p.inicial || p.precio), 0);
   const c = pct(inicial, total);
-  return `${con.length} productos suman <b>${escapar(pesos(total))}</b>${c != null && Math.abs(c) >= 0.05 ? ` <span class="fp-cambio ${clasePct(c)}">${textoPct(c)}</span> desde que empezó` : ""}`;
+  return `${con.length} productos suman <b>${cifra(total)}</b>${c != null && Math.abs(c) >= 0.05 ? ` <span class="fp-cambio ${clasePct(c)}">${textoPct(c)}</span> desde que empezó` : ""}`;
 }
 
-function filaCanasta(p) {
+function filaCanasta(p, i) {
   const c = pct(p.inicial, p.precio);
   const meta = [
     escapar(p.tienda || ""),
@@ -159,7 +167,7 @@ function filaCanasta(p) {
     p.error ? `<span class="texto-alerta">sin leer</span>` : "",
     p.minimo && p.precio > p.minimo ? `mínimo <span class="sin-corte">${escapar(pesos(p.minimo))}</span>` : "",
   ].filter(Boolean).join(" · ");
-  return `<button type="button" class="fila-precio" data-producto="${escapar(p.id)}">
+  return `<button type="button" class="fila-precio mv-vivo${claseEntrada(i)}" data-producto="${escapar(p.id)}">
     <span class="fp-portada">${p.imagen ? `<img src="${escapar(p.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
     <span class="fp-info"><span class="fp-nombre">${escapar(p.nombre)}</span><span class="fp-meta">${meta}</span></span>
     ${mini(p.historial, { escalon: true, hastaHoy: true })}
@@ -176,7 +184,7 @@ function conversor() {
     <select id="conv-moneda" class="selector" aria-label="Moneda">
       ${["usd", "eur", "brl"].map((m) => `<option value="${m}" ${conv.moneda === m ? "selected" : ""}>${m === "usd" ? "dólares" : m === "eur" ? "euros" : "reales"}</option>`).join("")}
     </select>
-    <button type="button" class="boton boton-icono" id="conv-sentido" title="Cambiar el sentido">${conv.sentido === "a-cop" ? "→ pesos" : "← pesos"}</button>
+    <button type="button" class="boton mv-presiona boton-icono" id="conv-sentido" title="Cambiar el sentido">${conv.sentido === "a-cop" ? "→ pesos" : "← pesos"}</button>
     <b id="conv-resultado"></b>
   </div>`;
 }
@@ -255,7 +263,7 @@ function pintarDetalle() {
           ${r?.hace365 && !escalon ? `<span>Hace un año<b>${escapar(valor(id, r.hace365[1]))}</b></span>` : ""}
         </div>
       </div></div>
-      <div class="chips rangos-ind">${RANGOS.map(([k, n]) => `<button type="button" class="chip" data-rango="${k}" aria-pressed="${k === rango}">${n}</button>`).join("")}</div>
+      <div class="chips rangos-ind">${RANGOS.map(([k, n]) => `<button type="button" class="chip mv-presiona" data-rango="${k}" aria-pressed="${k === rango}">${n}</button>`).join("")}</div>
       ${graficaDetalle(puntos, id, { escalon })}
       <p class="sutil detalle-revisada">Fuente: ${escapar(s.fuente)}. ${todos.length ? `Historial desde ${escapar(fechaLarga(todos[0][0]))}.` : ""}${escalon ? " El precio regulado cambia como mucho una vez al mes; se anota cada vez que cambia." : ""}</p>`;
   } else {

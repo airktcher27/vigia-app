@@ -114,6 +114,11 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.6.0**: estilo Sobrio y movimiento (base común de tus apps).
+  - Ajustes → Estilo trae **Sobrio**; con Sobrio aparece la fila **Tono** (12 colores). Nueva fila **Movimiento**: Según el sistema, Completo, Suave o Apagado (vale para todas tus apps en este equipo).
+  - Las tarjetas entran escalonadas al abrir, se levantan al pasar el cursor y los botones se hunden al tocarlos; las pestañas cambian con un deslizamiento; los diálogos y avisos entran y salen suaves; el estilo y el modo nuevos se extienden en círculo desde el botón; el estado «Sincronizado» dibuja un check.
+  - Los valores de Indicadores y lo que suma tu carrito cuentan hasta su cifra la primera vez que los ves; en listas largas las filas aparecen al llegar a ellas, y sale un botón para volver arriba.
+
 - **0.5.3**: cuándo revisó la Estación.
   - Si la Estación anota la hora de cada revisión, Precios dice «la Estación revisó Buscalibre hace …» y cada libro, «revisado hace …».
 

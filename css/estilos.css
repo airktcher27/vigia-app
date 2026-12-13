@@ -464,3 +464,22 @@ html[data-estilo="tinta"] .tarjeta-vigia[data-clase="cumple"] .pildora { backgro
 #lista-apps .tarjeta-vigia { cursor: default; }
 #lista-apps a { color: inherit; }
 #vista-apps > .ayuda { font-size: 12.5px; color: var(--texto-3); margin-top: 14px; }
+
+/* ----- Sobrio y movimiento (base común diseno-apps) ----- */
+/* Check del estado de sincronización: se dibuja al terminar (efecto 12). */
+.estado-sync[data-estado="sincronizado"] .punto { width: 12px; height: 12px; background: none; display: grid; place-items: center; }
+.estado-sync .punto svg { width: 12px; height: 12px; display: block; fill: none; stroke: var(--bien); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+/* Sobrio: las tarjetas de Indicadores toman los cuatro colores de tarjeta. */
+html[data-estilo="sobrio"] .tarjeta-ind { border-color: transparent; color: var(--tinta-tarjeta); }
+html[data-estilo="sobrio"] .tarjeta-ind:nth-child(4n+1) { background: var(--tarjeta-1); }
+html[data-estilo="sobrio"] .tarjeta-ind:nth-child(4n+2) { background: var(--tarjeta-2); }
+html[data-estilo="sobrio"] .tarjeta-ind:nth-child(4n+3) { background: var(--tarjeta-3); }
+html[data-estilo="sobrio"] .tarjeta-ind:nth-child(4n+4) { background: var(--tarjeta-4); }
+html[data-estilo="sobrio"] .tarjeta-ind .sutil { color: var(--tinta-tarjeta-suave); }
+html[data-estilo="sobrio"] .tarjeta-ind:hover { border-color: transparent; }
+html[data-estilo="sobrio"] .tarjeta-ind .mini-ind path { stroke: var(--tinta-tarjeta); }
+html[data-estilo="sobrio"] .tarjeta-ind .mini-ind path.area { fill: color-mix(in srgb, var(--tinta-tarjeta) 10%, transparent); }
+html[data-estilo="sobrio"] .tarjeta-ind .mini-ind path.plana { stroke: var(--tinta-tarjeta-suave); }
+html[data-estilo="sobrio"] h1 { font-weight: 700; letter-spacing: -0.02em; }
+/* Volver arriba: en el celular, por encima del botón «+ Vigilar una página». */
+@media (max-width: 640px) { .mv-arriba { --mv-arriba-alto: 60px; } }

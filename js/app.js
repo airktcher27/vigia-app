@@ -25,6 +25,8 @@ const ESTILOS = [
   { id: "tinta", nombre: "Tinta", muestra: ["#ffffff", "#111111", "#e4e3de", "#111111"],
     letra: "Montserrat, Nunito, sans-serif", peso: 800,
     fuentes: "family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;600;700;800" },
+  // Sobrio (base común diseno-apps): fuentes: null → la letra viene en css/fuentes-sobrio.css.
+  ...(window.Apariencia ? [window.Apariencia.ESTILO_SOBRIO] : []),
 ];
 function estiloCompartido() {
   try { const e = localStorage.getItem("apps:estilo"); if (ESTILOS.some((x) => x.id === e)) return e; } catch {}
@@ -106,9 +108,11 @@ function aplicarApariencia() {
   raiz.dataset.estilo = estilo.id;
   raiz.dataset.modo = modo;
   raiz.dataset.tema = modo === "claro" ? "claro" : "oscuro";
-  const href = `https://fonts.googleapis.com/css2?${estilo.fuentes}&display=swap`;
   const enlace = $("#fuentes-estilo");
-  if (enlace && enlace.href !== href) enlace.href = href;
+  if (enlace && estilo.fuentes) {
+    const href = `https://fonts.googleapis.com/css2?${estilo.fuentes}&display=swap`;
+    if (enlace.href !== href) enlace.href = href;
+  } else if (enlace) enlace.removeAttribute("href");
   const fondo = getComputedStyle(raiz).getPropertyValue("--bg").trim() || "#1a1d18";
   $('meta[name="theme-color"]').setAttribute("content", fondo);
   try {
@@ -117,6 +121,24 @@ function aplicarApariencia() {
   } catch {}
 }
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => aplicarApariencia());
+// Otro tono de Sobrio (aquí o en otra app): el color de la barra del celular sigue al fondo nuevo.
+document.addEventListener("apariencia:cambio", () => { if (listo) aplicarApariencia(); });
+
+// ---------- movimiento (base común: js/movimiento.js) ----------
+// Solo se escribe el HTML si cambió: así lo que ya está en pantalla no se vuelve a animar
+// en cada repintado (cada 30 s y en cada sincronización).
+function ponerHTML(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
+// Al abrir la app, las tarjetas de la vista entran escalonadas (efecto 1); después, las filas
+// de listas largas aparecen al llegar a ellas (S1).
+const INICIO = performance.now();
+function claseEntrada(i) {
+  if (i < 8) return performance.now() - INICIO < 1500 ? ` mv-entra" style="--i:${i + 2}` : "";
+  return " mv-aparece";
+}
 
 // ---------- GitHub: el revisor ----------
 function configGithub() {
@@ -257,10 +279,13 @@ function pintarVista() {
 $("#pestanas").addEventListener("click", (e) => {
   const b = e.target.closest("[data-vista]");
   if (!b) return;
+  const antes = VISTAS.indexOf(vista);
   vista = b.dataset.vista;
   guardarPreferencia("vista", vista);
   if (vistaDelHash()) history.replaceState(null, "", location.pathname + location.search);
-  pintarVista();
+  const cambio = () => pintarVista();
+  if (window.Movimiento && VISTAS.indexOf(vista) !== antes) Movimiento.transicion(cambio, { direccion: VISTAS.indexOf(vista) < antes ? "atras" : "adelante" });
+  else cambio();
   if (vista === "indicadores") cargarResumen();
 });
 
@@ -286,7 +311,7 @@ function pintarRevisor() {
     <div class="revisor-fila">
       <span class="revisor-punto" data-tono="${t.tono}"></span>
       <div class="revisor-texto"><b>Revisor automático</b><span>${escapar(t.texto)}</span></div>
-      <button type="button" class="boton" id="boton-revisar" ${pedido ? "disabled" : ""}>${pedido ? "Revisando…" : "Revisar ahora"}</button>
+      <button type="button" class="boton mv-presiona" id="boton-revisar" ${pedido ? "disabled" : ""}>${pedido ? "Revisando…" : "Revisar ahora"}</button>
     </div>
     ${sinAvisos ? `<p class="revisor-aviso">Aún no configuras los avisos al celular. <button type="button" class="enlace" data-accion-app="ajustes-ntfy">Configurarlos</button></p>` : ""}`;
 }
@@ -321,18 +346,19 @@ const preciosVigias = () => datos.vigias.filter((v) => v.regla === REGLAS.precio
 function pintarLista() {
   const lista = $("#lista");
   if (!paginas().length) {
+    lista._html = null;
     lista.innerHTML = `<div class="vacio-grande">
       <p><b>Aún no vigilas ninguna página.</b></p>
       <p>Pega el enlace de una página y dime qué esperar: que aparezca o desaparezca un texto, o que cambie. Te aviso al celular.</p>
     </div>`;
     return;
   }
-  lista.innerHTML = paginas().map((v) => {
+  ponerHTML(lista, paginas().map((v, i) => {
     const e = datos.estados[v.id];
     const s = situacion(v);
     const ultimo = e?.eventos?.[0];
     const rev = revisadaEn(v);
-    return `<button type="button" class="tarjeta-vigia" data-id="${escapar(v.id)}" data-clase="${s.clase}">
+    return `<button type="button" class="tarjeta-vigia mv-vivo${claseEntrada(i)}" data-id="${escapar(v.id)}" data-clase="${s.clase}">
       <span class="tv-cabeza">
         <span class="tv-nombre">${escapar(nombreDe(v))}</span>
         ${hayNovedad(v) ? `<span class="insignia">Nuevo</span>` : ""}
@@ -343,7 +369,7 @@ function pintarLista() {
       ${ultimo ? `<span class="tv-ultimo">${escapar(ultimo.texto)} <span class="sutil">· ${escapar(hace(ultimo.t))}</span></span>` : ""}
       <span class="tv-pie">${!v.activo ? "En pausa: no se revisa." : rev ? `Revisada ${escapar(hace(rev))}` : e?.error ? "Lo intento de nuevo en cada ronda." : "La revisaré en los próximos minutos."}</span>
     </button>`;
-  }).join("");
+  }).join(""));
 }
 
 
@@ -362,11 +388,13 @@ function pintarMisApps() {
   const m = datos.misapps;
   const lista = listaDeApps(datos.ajustes);
   if (datos.ajustes.misAppsActivo === false) {
+    caja._html = null;
     caja.innerHTML = `<div class="vacio-grande"><p><b>Mis apps está en pausa.</b></p><p>Actívalo en Ajustes → Mis apps.</p></div>`;
     $("#resumen-apps").textContent = "";
     return;
   }
   if (!m) {
+    caja._html = null;
     caja.innerHTML = `<div class="vacio-grande"><p><b>Aún no hay revisión.</b></p><p>El revisor mira tus ${lista.length} apps en su próxima ronda (cada 5 minutos).</p></div>`;
     $("#resumen-apps").textContent = "";
     return;
@@ -374,7 +402,7 @@ function pintarMisApps() {
   const owner = configGithub()?.owner || "";
   const caidas = lista.filter((a) => (m.apps?.[a.carpeta]?.fallos || 0) >= 2).length;
   $("#resumen-apps").textContent = (caidas ? `${caidas} sin responder` : "Todas responden") + (m.revisadaEn ? ` · revisadas ${hace(Math.max(m.revisadaEn, rondas.ultimaOk || 0))}` : "");
-  caja.innerHTML = lista.map((a) => {
+  ponerHTML(caja, lista.map((a, i) => {
     const e = m.apps?.[a.carpeta];
     const acc = m.acciones?.[a.carpeta];
     let clase = "espera", texto = "Esperando revisión";
@@ -393,7 +421,7 @@ function pintarMisApps() {
           return `<span class="tv-regla">${mal || w.atrasado ? "⚠︎ " : ""}${escapar(w.nombre)}: ${escapar(estadoW)} <span class="sutil">· ${escapar(hace(w.t))}</span>${w.url && (mal || w.atrasado) ? ` · <a href="${escapar(w.url)}" target="_blank" rel="noopener">ver</a>` : ""}</span>`;
         }).join("");
     const url = owner ? `https://${owner.toLowerCase()}.github.io/${a.carpeta}/` : "";
-    return `<div class="tarjeta-vigia" data-clase="${clase}">
+    return `<div class="tarjeta-vigia${claseEntrada(i)}" data-clase="${clase}">
       <span class="tv-cabeza">
         <span class="tv-nombre">${escapar(a.nombre)}</span>
         <span class="pildora" data-clase="${clase}">${escapar(texto)}</span>
@@ -401,7 +429,7 @@ function pintarMisApps() {
       <span class="tv-dominio">${url ? `<a href="${escapar(url)}" target="_blank" rel="noopener">${escapar(a.carpeta)}</a>` : escapar(a.carpeta)}${e?.caidaDesde ? ` · caída ${escapar(hace(e.caidaDesde))}` : ""}${e && !e.ok && e.status ? ` · error ${e.status}` : ""}</span>
       ${filasAcc}
     </div>`;
-  }).join("");
+  }).join(""));
 }
 
 // --- ajustes: Mis apps ---
@@ -466,7 +494,7 @@ function pintarDetalle() {
     <p class="detalle-regla">${escapar(describirRegla(v))}${v.urgente ? " · aviso urgente" : ""}</p>
     <p class="sutil detalle-revisada">${!v.activo ? "En pausa." : rev ? `Revisada ${escapar(hace(rev))}.` : "Aún no la he revisado. El revisor pasa cada 5 minutos, o toca «Revisar ahora»."}
       ${e?.error ? `<br><span class="texto-alerta">${escapar(e.error)} (desde ${escapar(cuando(e.errorDesde))})</span>` : ""}</p>
-    <div class="botones-fila"><button type="button" class="boton" data-accion-app="revisar" ${pedido ? "disabled" : ""}>${pedido ? "Revisando…" : "Revisar ahora"}</button></div>
+    <div class="botones-fila"><button type="button" class="boton mv-presiona" data-accion-app="revisar" ${pedido ? "disabled" : ""}>${pedido ? "Revisando…" : "Revisar ahora"}</button></div>
     ${encontrado}
     <h3>Historial</h3>
     ${eventos.length ? `<ol class="historial">${eventos.map((x) => `
@@ -561,7 +589,7 @@ function miniGrafica(e) {
   return `<svg class="mini-grafica" viewBox="0 0 72 26" aria-hidden="true"><path d="${t.d}"/></svg>`;
 }
 
-function filaPrecio(v) {
+function filaPrecio(v, i) {
   const e = datos.estados[v.id];
   const c = cambioPct(e);
   const nombre = v.nombre || e?.nombreProducto || nombreDe(v);
@@ -576,7 +604,7 @@ function filaPrecio(v) {
     e?.minimo && e.precio > e.minimo ? `mínimo <span class="sin-corte">${escapar(formatoPrecio(e.minimo, e.moneda))}</span>` : e?.minimo && e.historial?.length > 1 ? "en su mínimo" : "",
     v.objetivo ? `objetivo <span class="sin-corte">${escapar(formatoPrecio(v.objetivo, e?.moneda))}</span>` : "",
   ].filter(Boolean).join(" · ");
-  return `<button type="button" class="fila-precio" data-id="${escapar(v.id)}">
+  return `<button type="button" class="fila-precio mv-vivo${claseEntrada(i)}" data-id="${escapar(v.id)}">
     <span class="fp-portada">${e?.imagen ? `<img src="${escapar(e.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
     <span class="fp-info">
       <span class="fp-nombre">${hayNovedad(v) ? `<span class="insignia">Nuevo</span> ` : ""}${escapar(nombre)}</span>
@@ -587,12 +615,18 @@ function filaPrecio(v) {
   </button>`;
 }
 
+// Un monto en pesos que cuenta desde 0 la primera vez que se ve (efecto 7). El valor final ya va escrito.
+function cifra(pesos) {
+  const n = Math.round(pesos);
+  return `<span data-mv-cuenta="${n}" data-mv-prefijo="$ " data-mv-decimales="0">${escapar(formatoPrecio(n))}</span>`;
+}
+
 function pintarPrecios() {
   const todos = preciosVigias();
   const cuenta = (g) => todos.filter((v) => g === "todos" || v.grupo === g || (g === "otros" && !v.grupo)).length;
   const filtros = [["todos", "Todos"], ["carrito", "Carrito"], ["guardado", "Guardados"], ["otros", "Otros"]].filter(([g]) => g === "todos" || cuenta(g));
   if (!filtros.some(([g]) => g === filtroPrecios)) filtroPrecios = "todos";
-  $("#filtros-precios").innerHTML = filtros.map(([g, n]) => `<button type="button" class="chip" data-filtro="${g}" aria-pressed="${g === filtroPrecios}">${n} <span class="sutil">${cuenta(g)}</span></button>`).join("");
+  $("#filtros-precios").innerHTML = filtros.map(([g, n]) => `<button type="button" class="chip mv-presiona" data-filtro="${g}" aria-pressed="${g === filtroPrecios}">${n} <span class="sutil">${cuenta(g)}</span></button>`).join("");
   $("#orden-precios").value = ordenPrecios;
   $("#herramientas-precios").classList.toggle("oculto", !todos.length);
 
@@ -604,22 +638,23 @@ function pintarPrecios() {
   const dePC = activos.filter((v) => esSoloPC(v, datos.estados[v.id])).map((v) => datos.estados[v.id] || {});
   const revisoPC = Math.max(0, ...dePC.map((e) => e.revisadaEn || 0));
   const ultimoPC = revisoPC ? 0 : Math.max(0, ...dePC.map((e) => e.eventos?.[0]?.t || 0));
-  $("#resumen-precios").innerHTML = todos.length
+  ponerHTML($("#resumen-precios"), todos.length
     ? [
         `${todos.length} ${todos.length === 1 ? "producto" : "productos"} · ${todos.some((v) => esSoloPC(v, datos.estados[v.id])) ? "Buscalibre lo revisa la Estación en tu PC" : "se revisan cada ~2 horas"}`,
-        carrito.length ? `tu carrito suma <b>${escapar(formatoPrecio(carrito.reduce((s, v) => s + datos.estados[v.id].precio, 0)))}</b>` : "",
+        carrito.length ? `tu carrito suma <b>${cifra(carrito.reduce((s, v) => s + datos.estados[v.id].precio, 0))}</b>` : "",
         bajaron ? `<b>${bajaron}</b> bajaron esta semana` : "",
         sinPrecioN ? `<span class="texto-alerta"><b>${sinPrecioN}</b> sin precio en la página</span>` : "",
         revisoPC ? `la Estación revisó Buscalibre ${escapar(hace(revisoPC))}` : ultimoPC ? `último cambio de Buscalibre ${escapar(hace(ultimoPC))}` : "",
       ].filter(Boolean).join(" · ")
-    : "";
+    : "");
 
   const lista = $("#lista-precios");
   if (!todos.length) {
+    lista._html = null;
     lista.innerHTML = `<div class="vacio-grande">
       <p><b>Aún no sigues ningún precio.</b></p>
       <p>Trae los libros de tu carro y de «Guardado para más tarde» de Buscalibre, o pega el enlace de cualquier producto.</p>
-      <p><button type="button" class="boton primario" data-accion-app="importar">Importar de Buscalibre</button></p>
+      <p><button type="button" class="boton mv-presiona primario" data-accion-app="importar">Importar de Buscalibre</button></p>
     </div>`;
     return;
   }
@@ -631,7 +666,7 @@ function pintarPrecios() {
     barato: (a, b) => (datos.estados[a.id]?.precio ?? Infinity) - (datos.estados[b.id]?.precio ?? Infinity),
     nombre: (a, b) => nombre(a).localeCompare(nombre(b), "es"),
   }[ordenPrecios];
-  lista.innerHTML = vis.sort(ord).map(filaPrecio).join("");
+  ponerHTML(lista, vis.sort(ord).map(filaPrecio).join(""));
 }
 
 $("#filtros-precios").addEventListener("click", (e) => {
@@ -937,20 +972,25 @@ const TEXTO_SYNC = {
 
 function pintarEstadoSync(e, mensaje) {
   const b = $("#boton-sync");
+  const punto = $(".punto", b);
+  if (e === ESTADOS.SINCRONIZADO) {
+    // El check se dibuja cada vez que termina de sincronizar (efecto 12).
+    if (b.dataset.estado !== e || !punto.firstChild) punto.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path class="mv-trazo" pathLength="1" d="M2.4 6.3 4.9 8.7 9.6 3.5"/></svg>`;
+  } else punto.textContent = "";
   b.dataset.estado = e;
   $(".texto", b).textContent = TEXTO_SYNC[e] || e;
   b.title = mensaje || TEXTO_SYNC[e] || "";
   const avisos = $("#avisos");
   if (e === ESTADOS.ERROR) {
-    avisos.innerHTML = `<div class="aviso alerta"><p><b>No se pudo sincronizar.</b> ${escapar(mensaje)}</p>
-      <button class="boton" data-accion-app="reintentar">Reintentar</button></div>`;
+    ponerHTML(avisos, `<div class="mv-aviso aviso alerta"><p><b>No se pudo sincronizar.</b> ${escapar(mensaje)}</p>
+      <button class="boton mv-presiona" data-accion-app="reintentar">Reintentar</button></div>`);
   } else if (e === ESTADOS.BLOQUEADO) {
-    avisos.innerHTML = `<div class="aviso alerta"><p>${escapar(mensaje || "Escribe tu contraseña de cifrado para sincronizar en este dispositivo.")}</p>
-      <button class="boton primario" data-accion-app="desbloquear">Escribir contraseña</button></div>`;
+    ponerHTML(avisos, `<div class="mv-aviso aviso alerta"><p>${escapar(mensaje || "Escribe tu contraseña de cifrado para sincronizar en este dispositivo.")}</p>
+      <button class="boton mv-presiona primario" data-accion-app="desbloquear">Escribir contraseña</button></div>`);
   } else if (e === ESTADOS.SIN_CONFIGURAR) {
-    avisos.innerHTML = `<div class="aviso"><p>El revisor automático vive en GitHub: conecta tu repo privado <b>vigia-datos</b> para que pueda leer lo que vigilas (cifrado) y para tenerlo también en el celular.</p>
-      <button class="boton primario" data-accion-app="conectar">Conectar</button></div>`;
-  } else avisos.innerHTML = "";
+    ponerHTML(avisos, `<div class="mv-aviso aviso"><p>El revisor automático vive en GitHub: conecta tu repo privado <b>vigia-datos</b> para que pueda leer lo que vigilas (cifrado) y para tenerlo también en el celular.</p>
+      <button class="boton mv-presiona primario" data-accion-app="conectar">Conectar</button></div>`);
+  } else ponerHTML(avisos, "");
   if ($("#dialogo-ajustes").open) { pintarAjustesSync(); pintarAjustesRevisor(); }
   pintarRevisor();
 }
@@ -960,12 +1000,12 @@ let temporizadorToast;
 function mostrarToast(texto, { largo = false } = {}) {
   document.querySelector(".toast")?.remove();
   const t = document.createElement("div");
-  t.className = "toast";
+  t.className = "toast mv-aviso";
   t.setAttribute("role", "status");
   t.innerHTML = `<span>${escapar(texto)}</span>`;
   (document.querySelector("dialog[open]") || document.body).append(t);
   clearTimeout(temporizadorToast);
-  temporizadorToast = setTimeout(() => t.remove(), largo ? 7000 : 3500);
+  temporizadorToast = setTimeout(() => (window.Movimiento ? Movimiento.quitar(t) : t.remove()), largo ? 7000 : 3500);
 }
 
 // ---------- clics generales ----------
@@ -1021,16 +1061,27 @@ async function abrirAjustes() {
 
 function pintarAjustesApariencia() {
   for (const b of $("#opciones-tema").children) b.setAttribute("aria-pressed", String(b.dataset.tema === temaDispositivo()));
+  $("#seccion-tono").classList.toggle("oculto", datos.ajustes.estilo !== "sobrio" || !window.Apariencia);
+  if (window.Apariencia) {
+    Apariencia.pintarTonos($("#opciones-tono"));
+    Apariencia.pintarMovimiento($("#opciones-movimiento"));
+  }
   $("#opciones-estilo").innerHTML = ESTILOS.map((x) => `<button type="button" class="estilo-opcion" data-estilo="${x.id}" aria-pressed="${x.id === datos.ajustes.estilo}">
     <span class="mini" style="background:${x.muestra[0]}" aria-hidden="true"><i style="background:${x.muestra[1]}"></i><i style="background:${x.muestra[2]}"></i><i style="background:${x.muestra[3]}"></i></span>
     <span class="nombre-estilo" style="font-family:${x.letra};font-weight:${x.peso}">${x.nombre}</span></button>`).join("");
+}
+
+// El estilo o modo nuevo se extiende en círculo desde el botón (efecto 11).
+function conCirculo(evento, cambio) {
+  if (window.Movimiento) Movimiento.cambiarTema(evento, cambio);
+  else cambio();
 }
 
 $("#opciones-tema").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tema]");
   if (!b) return;
   try { localStorage.setItem(K_TEMA, b.dataset.tema); } catch {}
-  aplicarApariencia();
+  conCirculo(e, aplicarApariencia);
   pintarAjustesApariencia();
 });
 
@@ -1038,7 +1089,7 @@ $("#opciones-estilo").addEventListener("click", (e) => {
   const b = e.target.closest("[data-estilo]");
   if (!b) return;
   datos.ajustes.estilo = b.dataset.estilo;
-  aplicarApariencia();
+  conCirculo(e, aplicarApariencia);
   pintarAjustesApariencia();
   guardar();
 });
@@ -1132,17 +1183,17 @@ function pintarAjustesSync() {
   const botones = $("#botones-sync");
   if (!c) {
     info.textContent = "No está conectada: lo que vigilas vive solo en este dispositivo y el revisor no lo puede ver.";
-    botones.innerHTML = `<button class="boton primario" data-accion-app="conectar">Conectar con GitHub</button>`;
+    botones.innerHTML = `<button class="boton mv-presiona primario" data-accion-app="conectar">Conectar con GitHub</button>`;
     return;
   }
   const cuandoSync = sync.ultimaSincronizacion ? new Date(sync.ultimaSincronizacion).toLocaleString("es-CO") : "aún no";
   info.innerHTML = `Conectada a <code>${escapar(c.usuario)}/${escapar(c.repo)}</code> · ${escapar(TEXTO_SYNC[sync.estado])} · última revisión: ${escapar(cuandoSync)}`;
   botones.innerHTML = `
-    <button class="boton" data-accion-app="sincronizar-ya">Sincronizar ahora</button>
-    ${sync.estado === ESTADOS.BLOQUEADO ? `<button class="boton" data-accion-app="desbloquear">Escribir contraseña</button>` : ""}
-    <button class="boton" data-accion-app="conectar">Cambiar conexión</button>
-    <button class="boton" data-accion-app="olvidar-clave">Olvidar contraseña aquí</button>
-    <button class="boton peligro" data-accion-app="desconectar">Desconectar</button>`;
+    <button class="boton mv-presiona" data-accion-app="sincronizar-ya">Sincronizar ahora</button>
+    ${sync.estado === ESTADOS.BLOQUEADO ? `<button class="boton mv-presiona" data-accion-app="desbloquear">Escribir contraseña</button>` : ""}
+    <button class="boton mv-presiona" data-accion-app="conectar">Cambiar conexión</button>
+    <button class="boton mv-presiona" data-accion-app="olvidar-clave">Olvidar contraseña aquí</button>
+    <button class="boton mv-presiona peligro" data-accion-app="desconectar">Desconectar</button>`;
 }
 
 // ---------- conectar / contraseña ----------
