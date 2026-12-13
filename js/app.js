@@ -601,14 +601,16 @@ function pintarPrecios() {
   const bajaron = todos.filter((v) => ultimaBaja(datos.estados[v.id]) > semana).length;
   const activos = todos.filter((v) => v.activo !== false);
   const sinPrecioN = activos.filter((v) => sinPrecio(v, datos.estados[v.id])).length;
-  const ultimoPC = Math.max(0, ...activos.filter((v) => esSoloPC(v, datos.estados[v.id])).map((v) => datos.estados[v.id]?.eventos?.[0]?.t || 0));
+  const dePC = activos.filter((v) => esSoloPC(v, datos.estados[v.id])).map((v) => datos.estados[v.id] || {});
+  const revisoPC = Math.max(0, ...dePC.map((e) => e.revisadaEn || 0));
+  const ultimoPC = revisoPC ? 0 : Math.max(0, ...dePC.map((e) => e.eventos?.[0]?.t || 0));
   $("#resumen-precios").innerHTML = todos.length
     ? [
         `${todos.length} ${todos.length === 1 ? "producto" : "productos"} · ${todos.some((v) => esSoloPC(v, datos.estados[v.id])) ? "Buscalibre lo revisa la Estación en tu PC" : "se revisan cada ~2 horas"}`,
         carrito.length ? `tu carrito suma <b>${escapar(formatoPrecio(carrito.reduce((s, v) => s + datos.estados[v.id].precio, 0)))}</b>` : "",
         bajaron ? `<b>${bajaron}</b> bajaron esta semana` : "",
         sinPrecioN ? `<span class="texto-alerta"><b>${sinPrecioN}</b> sin precio en la página</span>` : "",
-        ultimoPC ? `último cambio de Buscalibre ${escapar(hace(ultimoPC))}` : "",
+        revisoPC ? `la Estación revisó Buscalibre ${escapar(hace(revisoPC))}` : ultimoPC ? `último cambio de Buscalibre ${escapar(hace(ultimoPC))}` : "",
       ].filter(Boolean).join(" · ")
     : "";
 
@@ -694,7 +696,7 @@ function pintarDetallePrecio(v) {
       </div>
     </div>
     ${graficaGrande(e)}
-    <p class="sutil detalle-revisada">Siguiendo desde ${escapar(cuando(e.desde))} · ${esSoloPC(v, e) ? "esta tienda bloquea a GitHub, así que lo revisa la Estación en tu PC cada ~2 horas (con el PC prendido) y cada vez que tocas el favorito en tu carro" : "se revisa cada ~2 horas"}.</p>
+    <p class="sutil detalle-revisada">Siguiendo desde ${escapar(cuando(e.desde))}${e.revisadaEn ? ` · revisado ${escapar(hace(e.revisadaEn))}` : ""} · ${esSoloPC(v, e) ? "esta tienda bloquea a GitHub, así que lo revisa la Estación en tu PC cada ~2 horas (con el PC prendido) y cada vez que tocas el favorito en tu carro" : "se revisa cada ~2 horas"}.</p>
     ${sinPrecio(v, e) ? `<p class="detalle-revisada"><span class="texto-alerta">${e.errorDesde ? `Desde ${escapar(cuando(e.errorDesde))} la` : "La"} página no muestra el precio.</span> ${esSoloPC(v, e) ? "Casi siempre es que el libro se agotó («Sin Stock») y Buscalibre lo esconde. " : ""}El de arriba es el último precio que vi. Ábrela para mirar; cuando vuelva a tener precio, lo anoto solo.</p>` : ""}` : `<p class="sutil detalle-revisada">${sinPrecio(v, e) ? `<span class="texto-alerta">${escapar(e.error)}</span>` : esSoloPC(v, e) ? "Aún no tengo el precio. Lo trae la Estación en tu PC, o toca el favorito «Vigía · importar» en tu carro." : "Aún no tengo el precio: el revisor lo trae en los próximos minutos."}</p>`}
     <label class="campo campo-objetivo"><span>Precio objetivo <span class="sutil">(te aviso con prioridad máxima si llega)</span></span>
       <input type="number" id="objetivo-detalle" min="0" step="any" inputmode="numeric" value="${v.objetivo || ""}" placeholder="Sin objetivo"></label>

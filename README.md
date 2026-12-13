@@ -114,6 +114,9 @@ El registro de cada ejecución de Actions es público, así que el revisor solo 
 
 ## Versiones
 
+- **0.5.3**: cuándo revisó la Estación.
+  - Si la Estación anota la hora de cada revisión, Precios dice «la Estación revisó Buscalibre hace …» y cada libro, «revisado hace …».
+
 - **0.5.2**: libros sin precio a la vista.
   - Si la página de un libro de Buscalibre deja de mostrar el precio (casi siempre porque se agotó), ahora sale «Sin precio» en la lista y en el detalle, con la fecha. Antes se escondía y parecía que no se revisaba.
   - Arriba de Precios: cuántos están sin precio y cuándo fue el último cambio de Buscalibre.
